@@ -29,27 +29,31 @@ default connection strings, choose which database-provider to use, lists of
 tables, a relative-path to the folder full of file-data, which column(s) is/are
 the "name" and "key" for a given row, and information about preferred approach.
 
-Ybind object members are `kebab-case`. Most object members will support a simple
-"string" mode or a complex "object" mode, for example a table column that is
-just declared as string will be assumed to be a non-key handleable as a nullable
-unknown-type data-column (unless its' the first declared column and ends with "id" in
-which case it's assumed to be the lone primary key).
+Ybind object members are `kebab-case`, and their corresponding C#/dotnet
+properties will be in typical `CamelCase`. Most object members will support a
+simple "string" mode or a complex "object" mode, for example a table column that
+is just declared as string will be assumed to be a non-key handleable as a
+nullable unknown-type data-column (unless its' the first declared column and
+ends with "id" in which case it's assumed to be the lone primary key).
 
-Tables must be declared in schema.tablename form, but will be implicilty aliased
-to just tablename when storing them on filesystem.  yamlbaoth will error out if
-table aliases are not unique within their directory.
+Tables must be declared in `table: schema.tablename` form, but will be
+implicilty named just `tablename` when storing them on filesystem. yamlbaoth
+will error out if table names are not unique within their directory. Users can
+override the name with the `name` member.
 
 a ybind.yaml has
 
 - yamlbaoth-version (semver)
-- schema-file-reference
-- layers (name, depends-on, is-default)
-  - tables (alias, do-auto-columns, do-schema-directory, subdirectory,
+- schema-file-reference (may not be a property but a comment or whatever
+  standard is for yaml+json-schema).
+- layers (name, depends-on, is-default, is-directory)
+  - tables (table, name, do-auto-columns, do-schema-directory, subdirectory,
     do-table-directory (in that order), do-insert, do-update, do-delete (bools
     all default true))
-    - columns (is-primary, is-filename, is-name, do-publish, do-export (both
-      default true), do-ignore (if true do-deploy & do-export set false),
-      is-nullable, type, is-unique)
+    - fields (mostly equivalent to columns) (column (implicitly name), name,
+      is-primary, is-filename, is-row-name, do-publish, do-export (both default
+      true), do-ignore (if true do-deploy & do-export set false), is-nullable,
+      type, is-unique)
     - unique-keys (tuples of column names that are known represent a unique key,
       a single-column unique-key is identical/redundant with is-unique)
     - children (to define another table within table that will be represented in
@@ -77,7 +81,7 @@ can optionally be partitioned by a value, and binary data will be stored in
 alternate file formats (eg: a .png blob would be stored as .png files based on a
 filename column and binary column).
 
-Each individual yaml file would be stored as `{{tablename}}.ybds.yaml` ("ds" is
+Each individual yaml file would be stored as `{{name}}.ybds.yaml` ("ds" is
 for dataset).
 
 ### Yamlbaoth Objects
@@ -87,29 +91,32 @@ for dataset).
 The filename is part of the `.ybds.yaml` about content about the data-rows -
 data stored in the filename need not be stored within the file. It defines the
 table, or possibly even the individual row the table represents with the
-escaped-name of the row as prefix (eg `administrator@account.ybds.yml`).
+escaped-name of the row as prefix (eg `administrator@account.ybds.yaml`).
 
 If multiple columns are encoded into the name, they are encoded in querystring
 format, eg:
 
 ```
-firstname=martin&lastname=zarate@account.ybds.yml
+firstname=martin&lastname=zarate@account.ybds.yaml
 ```
+
+If only one filename-encoded column exists it will not use the querystring
+key=value format, instead just `value@tablename.ybds.yaml`.
 
 The file may contain a single record and its children, or a list of records if
 exporting using non-unique columns (or with no filename-grouping at all).
 
 Configuring how/which columns of a table are stored within the filename would be
-done in the ybind.yaml file.  Maybe have `table.IsFilename` vs
-`table.ToFilename` flag on the column entry in the where `isFilename` means the
+done in the ybind.yaml file.  Maybe have `column.IsFilename` vs
+`column.ToFilename` flag on the column entry in the where `IsFilename` means the
 filename master copy of the escaped data (128 char filename limit, yamlbaoth
-will throw an error if it tries to write a longer file), while `toFilename` is a
+will throw an error if it tries to write a longer file), while `ToFilename` is a
 redundant write-only copy of the data is stored in the filename, which could be
 truncated if it's too long.
 
-`isFilename` first, `toFilename` is a future enhancement.
+`IsFilename` first, `ToFilename` is a future enhancement.
 
-`table.isDirectory` is similar to `table.isFilename` but for dirs.
+`column.IsDirectory` is similar to `column.IsFilename` but for dirs.
 
 #### Database Providers
 
@@ -139,13 +146,16 @@ probably not be enforced (unless there's a good reason to?) and instead would
 have user-defined names, but "fixture", "seed", and "example" are be recommended
 defaults.
 
-The root of the data tree will always be one directory per-layer.
+`layer.IsDirectory` controls whether the layer is stored at the root of the tree
+or is stored in a layer-name subdirectory. `layer.IsDirectory` is `false` by
+default if there is only one layer, and *must* be true (error otherwise) if
+there is more than one layer.
 
 Choosing which layers to deploy would be part of invoking the yamlbaoth tool.
 
-Each layer can define "IsDefault" (if true, that layer is included in default
-deployments) and dependencies upon other layers (this other layer *must* be
-deployed before deploying the chosen layer) where the layer is defined in the
+Each layer can define `layer.IsDefault` (if true, that layer is included in
+default deployments) and dependencies upon other layers (this other layer *must*
+be deployed before deploying the chosen layer) where the layer is defined in the
 ybind file.
 
 ## Architecture
