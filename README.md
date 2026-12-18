@@ -173,3 +173,9 @@ case-insensitive filesystems) *but* enforces disallowing two of the same objects
 to be declared with different cases to prevent the confusion that comes from
 case-sensitivity *and* will have case-sensitivity-specific error codes to ease
 debugging mismatched-case issues.
+
+## Name
+
+The name is reference to Yaldabaoth "the foolish one" of Gnosticism: the creator
+of the inferior physical world as a poor copy of the spiritual world.  Also
+inspired a little bit by the name "Yabalchoath" from Kill Six Billion Demons.
