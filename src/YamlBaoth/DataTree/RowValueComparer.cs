@@ -1,0 +1,100 @@
+namespace YamlBaoth.DataTree;
+
+/// <summary>
+/// Value semantics for data-tree values: strict equality (as used by the merge
+/// strategy) and a total ordering (as used to sort rows by primary key).
+/// </summary>
+public static class RowValueComparer {
+    /// <summary>
+    /// Strict equality: both null, or same runtime type and equal values.
+    /// </summary>
+    public static bool ValuesEqual(object? a, object? b) {
+        if (ReferenceEquals(a, b)) {
+            return true;
+        }
+        if (a is null || b is null) {
+            return false;
+        }
+        if (a.GetType() != b.GetType()) {
+            return false;
+        }
+        if (a is byte[] bytesA) {
+            return bytesA.SequenceEqual((byte[])b!);
+        }
+        return a.Equals(b);
+    }
+
+    /// <summary>
+    /// Total ordering over data-tree values:
+    /// nulls first, then numerics (long and double inter-compared as doubles),
+    /// then booleans, then strings (ordinal), then blobs (ordinal bytes).
+    /// </summary>
+    public static int Compare(object? a, object? b) {
+        if (ReferenceEquals(a, b)) {
+            return 0;
+        }
+        var rankA = a is null ? 0 : Rank(a);
+        var rankB = b is null ? 0 : Rank(b);
+        if (rankA != rankB) {
+            return rankA.CompareTo(rankB);
+        }
+        if (a is null) {
+            return 0;
+        }
+        switch (a) {
+            case long:
+                return CompareNumeric(a, b!);
+            case double:
+                return CompareNumeric(a, b!);
+            case bool:
+                return ((bool)a).CompareTo((bool)b!);
+            case string:
+                return string.CompareOrdinal((string)a!, (string)b!);
+            case byte[]:
+                return CompareBlobs((byte[])a!, (byte[])b!);
+            default:
+                throw new YamlBaothException(
+                    $"unsupported data-tree value type '{a.GetType().Name}'");
+        }
+    }
+
+    private static int CompareNumeric(object a, object b) {
+        // long and double inter-compare as doubles; equal doubles tiebreak by type
+        // so the ordering is total.
+        var da = a switch {
+            long l => (double)l,
+            double d => d,
+            _ => throw new YamlBaothException($"not numeric: '{a.GetType().Name}'"),
+        };
+        var db = b switch {
+            long l => (double)l,
+            double d => d,
+            _ => throw new YamlBaothException($"not numeric: '{b.GetType().Name}'"),
+        };
+        var cmp = da.CompareTo(db);
+        if (cmp != 0) {
+            return cmp;
+        }
+        return a.GetType() == b.GetType() ? 0 : a is long ? -1 : 1;
+    }
+
+    private static int CompareBlobs(byte[] a, byte[] b) {
+        var len = Math.Min(a.Length, b.Length);
+        for (var i = 0; i < len; i++) {
+            var cmp = a[i].CompareTo(b[i]);
+            if (cmp != 0) {
+                return cmp;
+            }
+        }
+        return a.Length.CompareTo(b.Length);
+    }
+
+    private static int Rank(object value) => value switch {
+        long or double => 1,
+        bool => 2,
+        string => 3,
+        byte[] => 4,
+        _ => throw new YamlBaothException(
+            $"unsupported data-tree value type '{value.GetType().Name}'"),
+    };
+}

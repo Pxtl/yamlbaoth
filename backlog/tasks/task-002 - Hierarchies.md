@@ -1,10 +1,11 @@
 ---
 id: TASK-002
 title: Hierarchies
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - pxtl-clod
 created_date: '2026-12-18T19:36:23Z'
-updated_date: '2026-12-18T20:11:00Z'
+updated_date: '2026-12-19T01:19:32Z'
 labels: []
 dependencies:
   - TASK-001

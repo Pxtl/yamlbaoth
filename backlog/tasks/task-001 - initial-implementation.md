@@ -1,10 +1,11 @@
 ---
 id: TASK-001
 title: initial implementation
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@pxtl-clod'
 created_date: '2026-12-18T18:41:02Z'
-updated_date: '2026-12-18T18:41:18Z'
+updated_date: '2026-12-18T21:48:00Z'
 labels: []
 dependencies: []
 type: feature
@@ -29,3 +30,9 @@ deploy/export from SqlLite, no hierarchies or partitioning by data yet, single l
 - [ ] automated tests pass
 - [ ] committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Scaffold yamlbaoth.slnx + src/YamlBaoth core (netstandard2.0, all logic), src/YamlBaoth.Cli (net10.0 exe, System.CommandLine 3.0.1, thin layer), tests/YamlBaoth.Tests (net10.0, xunit.v3 3.2.2 mtp-v2, FluentAssertions 7.2.2); all csproj import Standard.props, core overrides TFM to netstandard2.0. Core: strict ybind parser over YamlDotNet raw node graph (top: yamlbaoth-version, data-directory default '.', single-element layers list, database {provider:sqlite, connection-string, strategy:merge}); layer {name, tables}; table {table: schema.name, name override, do-insert/do-update/do-delete default true, fields}; field {column, name, is-primary, do-ignore}; unknown keys = error; PK = explicit is-primary fields, else first field ending 'id' (ordinal), else error; table name implicit from table's last '.'-segment, must be unique per layer. Data tree: one {name}.ybds.yaml per table at data-directory root, YAML list of row mappings (field-name -> scalar), strict PK sort (nulls, numerics, text, blobs), PK values required+non-null+unique. Deploy (merge strategy, single sqlite transaction): per table read ybds + DB rows, PK-set diff -> INSERT new / UPDATE changed (strict type+value compare, only ybind columns) / DELETE extra, gated by do-insert/do-update/do-delete; errors for missing table, missing column, missing/duplicate PK; dry-run computes and reports without writing. Export: SELECT ybind fields ORDER BY PK, rewrite ybds files. CLI: 'deploy' and 'export' commands, required --ybind, optional --connection-string, deploy --dry-run; exit 0/1 with stderr messages.
+<!-- SECTION:PLAN:END -->
