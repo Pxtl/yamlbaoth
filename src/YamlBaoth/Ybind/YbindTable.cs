@@ -10,6 +10,11 @@ namespace YamlBaoth.Ybind;
 /// The table's name within the data tree (defaults to the last <c>.</c>-segment
 /// of <paramref name="Table"/> when not explicitly declared).
 /// </param>
+/// <param name="DoAutoColumns">
+/// When true, database columns of this table that are not declared in the ybind
+/// are exported as nullable unknown-type fields, and columns found in the
+/// data tree are deployed.
+/// </param>
 /// <param name="DoInsert">Whether deploy may insert new rows into this table.</param>
 /// <param name="DoUpdate">Whether deploy may update existing rows of this table.</param>
 /// <param name="DoDelete">
@@ -19,6 +24,7 @@ namespace YamlBaoth.Ybind;
 public sealed record class YbindTable(
     string Table,
     string Name,
+    bool DoAutoColumns,
     bool DoInsert,
     bool DoUpdate,
     bool DoDelete,

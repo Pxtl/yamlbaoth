@@ -60,6 +60,8 @@ public static class Deployer {
                 $"table '{table.Table}' was not found in the database");
         }
         var fields = table.Fields.Where(f => !f.DoIgnore).ToList();
+        var ybdsRows = DataTreeReader.ReadTableFile(dataTreePath, table);
+        AddAutoColumns(ybdsRows, table, fields);
         var dbColumns = new HashSet<string>(
             db.GetColumns(table.Table),
             StringComparer.Ordinal);
@@ -71,7 +73,6 @@ public static class Deployer {
             }
         }
 
-        var ybdsRows = DataTreeReader.ReadTableFile(dataTreePath, table);
         var dbRows = db.ReadTable(
             table.Table,
             fields.Select(f => f.Column).ToList(),
@@ -171,5 +172,28 @@ public static class Deployer {
             }
         }
         return false;
+    }
+
+    private static void AddAutoColumns(
+        IReadOnlyList<DataRow> rows,
+        YbindTable table,
+        List<YbindField> fields) {
+        if (!table.DoAutoColumns) {
+            return;
+        }
+        var declared = new HashSet<string>(
+            fields.SelectMany(f => new[] { f.Name, f.Column }),
+            StringComparer.Ordinal);
+        var autoColumns = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows) {
+            foreach (var key in row.Values.Keys) {
+                if (!declared.Contains(key)) {
+                    autoColumns.Add(key);
+                }
+            }
+        }
+        foreach (var column in autoColumns.OrderBy(c => c, StringComparer.Ordinal)) {
+            fields.Add(new YbindField(column, column, false, false));
+        }
     }
 }

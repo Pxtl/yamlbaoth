@@ -30,7 +30,7 @@ public class DataTreeReaderTests {
         => new(name, name, isPrimary, doIgnore);
 
     private static YbindTable Table(params YbindField[] fields)
-        => new("main.items", "items", true, true, true, fields);
+        => new("main.items", "items", true, true, true, true, fields);
 
     [Fact]
     public void ReadTableFile_AllValueTypes_ReadsRows() {
@@ -134,9 +134,27 @@ public class DataTreeReaderTests {
     }
 
     [Fact]
-    public void ReadTableFile_UnknownField_Throws() {
+    public void ReadTableFile_AutoColumns_UnknownFieldsAccepted() {
         using var file = new TempFile("- id: 1\n  bogus: 2\n");
         var table = Table(Field("id", true));
+
+        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+
+        rows.Should().HaveCount(1);
+        rows[0]["bogus"].Should().Be(2L);
+    }
+
+    [Fact]
+    public void ReadTableFile_UnknownField_DoAutoColumnsFalse_Throws() {
+        using var file = new TempFile("- id: 1\n  bogus: 2\n");
+        var table = new YbindTable(
+            "main.items",
+            "items",
+            false,
+            true,
+            true,
+            true,
+            new[] { Field("id", true) });
 
         var action = () => DataTreeReader.ReadTableFile(file.Path, table);
 

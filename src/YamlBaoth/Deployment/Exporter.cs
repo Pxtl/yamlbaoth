@@ -38,6 +38,16 @@ public static class Exporter {
                         + "was not found in the database");
                 }
             }
+            if (table.DoAutoColumns) {
+                var declaredColumns = new HashSet<string>(
+                    fields.Select(f => f.Column),
+                    StringComparer.Ordinal);
+                foreach (var column in dbColumns
+                    .Where(c => !declaredColumns.Contains(c))
+                    .OrderBy(c => c, StringComparer.Ordinal)) {
+                    fields.Add(new YbindField(column, column, false, false));
+                }
+            }
             var dbRows = db.ReadTable(
                 table.Table,
                 fields.Select(f => f.Column).ToList(),

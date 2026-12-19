@@ -63,6 +63,7 @@ public class ExporterTests {
                 true,
                 true,
                 true,
+                true,
                 new[] {
                     new YbindField("id", "id", true, false),
                     new YbindField("label", "label", false, false),

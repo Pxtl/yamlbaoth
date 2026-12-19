@@ -136,12 +136,14 @@ public static class YbindParser {
     private static YbindTable ParseTable(YamlMappingNode map, string layerName) {
         string? table = null;
         string? name = null;
+        bool doAutoColumns = true;
         bool doInsert = true;
         bool doUpdate = true;
         bool doDelete = true;
         YamlNode? fieldsNode = null;
         var known = new HashSet<string> {
-            "table", "name", "do-insert", "do-update", "do-delete", "fields",
+            "table", "name", "do-auto-columns", "do-insert", "do-update",
+            "do-delete", "fields",
         };
         foreach (var entry in IterateEntries(map, known, $"table in layer '{layerName}'")) {
             switch (entry.Key) {
@@ -150,6 +152,9 @@ public static class YbindParser {
                     break;
                 case "name":
                     name = RequireScalar(entry.Value, "table 'name'").Value;
+                    break;
+                case "do-auto-columns":
+                    doAutoColumns = RequireBool(entry.Value, "table 'do-auto-columns'");
                     break;
                 case "do-insert":
                     doInsert = RequireBool(entry.Value, "table 'do-insert'");
@@ -181,6 +186,7 @@ public static class YbindParser {
         return new YbindTable(
             table,
             name ?? table.Substring(table.IndexOf('.') + 1),
+            doAutoColumns,
             doInsert,
             doUpdate,
             doDelete,

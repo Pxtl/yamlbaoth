@@ -28,7 +28,7 @@ public class DataTreeWriterTests {
         => new(name, name, isPrimary, doIgnore);
 
     private static YbindTable Table(params YbindField[] fields)
-        => new("main.items", "items", true, true, true, fields);
+        => new("main.items", "items", true, true, true, true, fields);
 
     [Fact]
     public void WriteThenRead_RoundTripsValuesAndTypes() {
@@ -90,6 +90,26 @@ public class DataTreeWriterTests {
         text.IndexOf("id: 2").Should().BeGreaterOrEqualTo(0);
         text.IndexOf("id: 2").Should()
             .BeLessThan(text.IndexOf("id: 1"));
+    }
+
+    [Fact]
+    public void WriteThenRead_AutoColumn_RoundTrips() {
+        using var dir = new TempDir();
+        var table = Table(Field("id", true), Field("label"));
+        var rows = new[] {
+            new DataRow(new Dictionary<string, object?> {
+                ["id"] = 1L,
+                ["label"] = "alpha",
+                ["extra"] = 42L,
+            }),
+        };
+        var path = Path.Combine(dir.Path, "items.ybds.yaml");
+
+        DataTreeWriter.WriteTableFile(path, table, rows);
+        var read = DataTreeReader.ReadTableFile(path, table);
+
+        read.Should().HaveCount(1);
+        read[0]["extra"].Should().Be(42L);
     }
 
     [Fact]
