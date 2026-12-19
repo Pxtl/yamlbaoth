@@ -30,7 +30,45 @@ public class DataTreeReaderTests {
         => new(name, name, isPrimary, doIgnore);
 
     private static YbindTable Table(params YbindField[] fields)
-        => new("main.items", "items", true, true, true, fields);
+        => new(
+            "main.items",
+            "items",
+            true,
+            true,
+            true,
+            fields,
+            Array.Empty<YbindChild>());
+
+    private static YbindTable TableWithChildren(params YbindChild[] children)
+        => new(
+            "main.items",
+            "items",
+            true,
+            true,
+            true,
+            new[] { Field("id", true), Field("label") },
+            children);
+
+    private static YbindChild Child(
+        string table,
+        string[] from,
+        string[] to,
+        params YbindField[] fields) {
+        var allFields = fields
+            .Concat(to.Select(c => new YbindField(c, c, true, false)))
+            .ToArray();
+        return new YbindChild(
+            new YbindTable(
+                table,
+                table.Substring(table.IndexOf('.') + 1),
+                true,
+                true,
+                true,
+                allFields,
+                Array.Empty<YbindChild>()),
+            from,
+            to);
+    }
 
     [Fact]
     public void ReadTableFile_AllValueTypes_ReadsRows() {
@@ -45,15 +83,16 @@ public class DataTreeReaderTests {
 
         var rows = DataTreeReader.ReadTableFile(file.Path, table);
 
-        rows.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new DataRow(
-                new Dictionary<string, object?> {
-                    ["id"] = 1L,
-                    ["count"] = 3.5,
-                    ["label"] = "alpha",
-                    ["active"] = true,
-                    ["note"] = null,
-                }));
+        var row = rows.Should().ContainSingle().Which;
+        row.Values.Should().BeEquivalentTo(
+            new Dictionary<string, object?> {
+                ["id"] = 1L,
+                ["count"] = 3.5,
+                ["label"] = "alpha",
+                ["active"] = true,
+                ["note"] = null,
+            });
+        row.Children.Should().BeEmpty();
     }
 
     [Fact]
@@ -187,5 +226,143 @@ public class DataTreeReaderTests {
 
         action.Should().Throw<YamlBaothException>()
             .WithMessage("*no data-tree file*");
+    }
+
+    [Fact]
+    public void ReadTableFile_Children_ReadNestedRows() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  label: \"alpha\"\n"
+            + "  tags:\n"
+            + "    - id: 1\n"
+            + "      label: \"a\"\n"
+            + "    - id: 0\n"
+            + "      label: \"b\"\n"
+            + "- id: 2\n"
+            + "  label: \"beta\"\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      label: \"c\"\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+
+        rows.Should().HaveCount(2);
+        var first = rows[0];
+        first["id"].Should().Be(1L);
+        first.Children.Should().ContainSingle();
+        var firstChildren = first.Children[0].Rows;
+        firstChildren.Should().HaveCount(2);
+        firstChildren[0].Values.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["id"] = 0L, ["label"] = "b" });
+        firstChildren[1].Values.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["id"] = 1L, ["label"] = "a" });
+        rows[1]["id"].Should().Be(2L);
+        var second = rows[1].Children.Should().ContainSingle().Which;
+        second.Rows.Should().ContainSingle();
+        second.Rows[0].Values.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["id"] = 0L, ["label"] = "c" });
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildRow_DeclaresRelationColumn_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      item-id: 1\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*'item-id'*implied*");
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildRow_MissingPrimaryKey_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  tags:\n"
+            + "    - label: \"a\"\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*missing its primary key column 'id'*");
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildRow_UnknownField_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      bogus: 9\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*'bogus'*");
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildrenNotAList_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  tags: 5\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*to be a list*");
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildUnderNullRelationValue_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  label: ~\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      label: \"a\"\n");
+        var table = TableWithChildren(
+            Child(
+                "main.tags",
+                ["label"],
+                ["item-label"],
+                Field("id", true),
+                Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*relation column) is null*");
+    }
+
+    [Fact]
+    public void ReadTableFile_ChildDuplicateKey_Throws() {
+        using var file = new TempFile(
+            "- id: 1\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      label: \"a\"\n"
+            + "    - id: 0\n"
+            + "      label: \"b\"\n");
+        var table = TableWithChildren(
+            Child("main.tags", ["id"], ["item-id"], Field("id", true), Field("label")));
+
+        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*'tags'*same primary key more than once*");
     }
 }

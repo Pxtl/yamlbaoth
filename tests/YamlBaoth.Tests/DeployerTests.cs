@@ -64,6 +64,64 @@ public class DeployerTests {
                 yaml);
         }
 
+        public void WriteYbindWithChildren() {
+            File.WriteAllText(YbindPath,
+                "yamlbaoth-version: 1.0.0\n"
+                + "data-directory: data\n"
+                + "layers:\n"
+                + "  - name: test\n"
+                + "    tables:\n"
+                + "      - table: main.items\n"
+                + "        fields:\n"
+                + "          - id\n"
+                + "          - label\n"
+                + "        children:\n"
+                + "          - table: main.tags\n"
+                + "            relation:\n"
+                + "              from: [id]\n"
+                + "              to: [item-id]\n"
+                + "            fields:\n"
+                + "              - column: id\n"
+                + "                is-primary: true\n"
+                + "              - column: item-id\n"
+                + "                is-primary: true\n"
+                + "              - label\n"
+                + "database:\n"
+                + "  provider: sqlite\n"
+                + $"  connection-string: \"Data Source={DbPath}\"\n");
+        }
+
+        public void InsertTagRow(long itemId, long id, string label) {
+            using var conn = new SqliteConnection($"Data Source={DbPath}");
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                "INSERT INTO main.tags (id, \"item-id\", label) "
+                + "VALUES ($id, $itemId, $label)";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$itemId", itemId);
+            cmd.Parameters.AddWithValue("$label", label);
+            cmd.ExecuteNonQuery();
+        }
+
+        public IReadOnlyList<(long ItemId, long Id, string? Label)> ReadTagsDb() {
+            using var conn = new SqliteConnection($"Data Source={DbPath}");
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                "SELECT \"item-id\", id, label FROM main.tags "
+                + "ORDER BY \"item-id\", id";
+            using var reader = cmd.ExecuteReader();
+            var rows = new List<(long, long, string?)>();
+            while (reader.Read()) {
+                rows.Add((
+                    reader.GetInt64(0),
+                    reader.GetInt64(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2)));
+            }
+            return rows;
+        }
+
         public IReadOnlyList<(long Id, string? Label)> ReadDb() {
             using var conn = new SqliteConnection($"Data Source={DbPath}");
             conn.Open();
@@ -286,6 +344,66 @@ public class DeployerTests {
             Updates = 0,
             Deletes = 0,
         });
+    }
+
+    [Fact]
+    public void Deploy_Children_InsertsAndDeletesChildRows() {
+        using var fx = new Fixture();
+        fx.CreateDb(
+            "CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT); "
+            + "CREATE TABLE main.tags ("
+            + "id INTEGER NOT NULL, \"item-id\" INTEGER NOT NULL, "
+            + "label TEXT, PRIMARY KEY (id, \"item-id\"))");
+        fx.InsertTagRow(1, 9, "stale");
+        fx.WriteYbindWithChildren();
+        fx.WriteData(
+            "- id: 1\n"
+            + "  label: \"alpha\"\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      label: \"a\"\n"
+            + "- id: 2\n"
+            + "  label: \"beta\"\n");
+
+        var result = Deployer.Deploy(fx.YbindPath);
+
+        result.Tables.Should().HaveCount(2);
+        result.Tables[0].TableName.Should().Be("items");
+        var tags = result.Tables[1];
+        tags.TableName.Should().Be("tags");
+        tags.Inserts.Should().Be(1);
+        tags.Updates.Should().Be(0);
+        tags.Deletes.Should().Be(1);
+        fx.ReadTagsDb().Should().BeEquivalentTo(
+            new[] { (ItemId: 1L, Id: 0L, Label: "a") });
+    }
+
+    [Fact]
+    public void Deploy_Children_UpdatesChangedChildRows() {
+        using var fx = new Fixture();
+        fx.CreateDb(
+            "CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT); "
+            + "CREATE TABLE main.tags ("
+            + "id INTEGER NOT NULL, \"item-id\" INTEGER NOT NULL, "
+            + "label TEXT, PRIMARY KEY (id, \"item-id\"))");
+        fx.InsertRow(1, "alpha");
+        fx.InsertTagRow(1, 0, "stale");
+        fx.WriteYbindWithChildren();
+        fx.WriteData(
+            "- id: 1\n"
+            + "  label: \"alpha\"\n"
+            + "  tags:\n"
+            + "    - id: 0\n"
+            + "      label: \"a\"\n");
+
+        var result = Deployer.Deploy(fx.YbindPath);
+
+        var tags = result.Tables[1];
+        tags.Inserts.Should().Be(0);
+        tags.Updates.Should().Be(1);
+        tags.Deletes.Should().Be(0);
+        fx.ReadTagsDb().Should().BeEquivalentTo(
+            new[] { (ItemId: 1L, Id: 0L, Label: "a") });
     }
 
     [Fact]

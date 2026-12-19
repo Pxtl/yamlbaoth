@@ -28,7 +28,50 @@ public class DataTreeWriterTests {
         => new(name, name, isPrimary, doIgnore);
 
     private static YbindTable Table(params YbindField[] fields)
-        => new("main.items", "items", true, true, true, fields);
+        => new(
+            "main.items",
+            "items",
+            true,
+            true,
+            true,
+            fields,
+            Array.Empty<YbindChild>());
+
+    private static YbindTable TableWithChildren(params YbindChild[] children)
+        => new(
+            "main.items",
+            "items",
+            true,
+            true,
+            true,
+            new[] { Field("id", true), Field("label") },
+            children);
+
+    private static YbindChild Child(
+        string table,
+        string[] from,
+        string[] to,
+        params YbindField[] fields) {
+        var allFields = fields
+            .Concat(to.Select(c => new YbindField(c, c, true, false)))
+            .ToArray();
+        return new YbindChild(
+            new YbindTable(
+                table,
+                table.Substring(table.IndexOf('.') + 1),
+                true,
+                true,
+                true,
+                allFields,
+                Array.Empty<YbindChild>()),
+            from,
+            to);
+    }
+
+    private static TableRow Row(
+        Dictionary<string, object?> values,
+        params ChildRows[] children)
+        => new(values, children);
 
     [Fact]
     public void WriteThenRead_RoundTripsValuesAndTypes() {
@@ -40,14 +83,14 @@ public class DataTreeWriterTests {
             Field("active"),
             Field("note"));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> {
+            Row(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["count"] = 1.5,
                 ["label"] = "alpha",
                 ["active"] = true,
                 ["note"] = null,
             }),
-            new DataRow(new Dictionary<string, object?> {
+            Row(new Dictionary<string, object?> {
                 ["id"] = 2L,
                 ["count"] = 2.25,
                 ["label"] = "bêta",
@@ -79,8 +122,8 @@ public class DataTreeWriterTests {
         using var dir = new TempDir();
         var table = Table(Field("id", true));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> { ["id"] = 2L }),
-            new DataRow(new Dictionary<string, object?> { ["id"] = 1L }),
+            Row(new Dictionary<string, object?> { ["id"] = 2L }),
+            Row(new Dictionary<string, object?> { ["id"] = 1L }),
         };
         var path = Path.Combine(dir.Path, "items.ybds.yaml");
 
@@ -97,7 +140,7 @@ public class DataTreeWriterTests {
         using var dir = new TempDir();
         var table = Table(Field("id", true), Field("data"));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> {
+            Row(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["data"] = new byte[] { 1 },
             }),
@@ -107,5 +150,39 @@ public class DataTreeWriterTests {
         var action = () => DataTreeWriter.WriteTableFile(path, table, rows);
 
         action.Should().Throw<YamlBaothException>().WithMessage("*blob*");
+    }
+
+    [Fact]
+    public void WriteTableFile_Children_WrittenNestedWithoutRelationColumns() {
+        using var dir = new TempDir();
+        var child = Child(
+            "main.tags",
+            ["id"],
+            ["item-id"],
+            Field("id", true),
+            Field("label"));
+        var table = TableWithChildren(child);
+        var rows = new[] {
+            Row(
+                new Dictionary<string, object?> { ["id"] = 1L, ["label"] = "alpha" },
+                new ChildRows(child, new[] {
+                    new DataRow(new Dictionary<string, object?> {
+                        ["id"] = 0L,
+                        ["label"] = "a",
+                    }),
+                })),
+            Row(new Dictionary<string, object?> { ["id"] = 2L, ["label"] = "beta" }),
+        };
+        var path = Path.Combine(dir.Path, "items.ybds.yaml");
+
+        DataTreeWriter.WriteTableFile(path, table, rows);
+        var read = DataTreeReader.ReadTableFile(path, table);
+
+        read.Should().HaveCount(2);
+        var readChild = read[0].Children.Should().ContainSingle().Which;
+        readChild.Rows.Should().HaveCount(1);
+        readChild.Rows[0].Values.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["id"] = 0L, ["label"] = "a" });
+        read[1].Children.Should().BeEmpty();
     }
 }

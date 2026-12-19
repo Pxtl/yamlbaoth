@@ -38,7 +38,21 @@ public static class Deployer {
                 var dataTreePath = Path.Combine(
                     context.DataRoot,
                     table.Name + DataTreeReader.FileExtension);
-                reports.Add(DeployTable(db, table, dataTreePath, isDryRun));
+                var tableRows = DataTreeReader.ReadTableFile(dataTreePath, table);
+                reports.Add(
+                    DeployTable(
+                        db,
+                        table,
+                        tableRows.Select(row => new DataRow(row.Values)).ToList(),
+                        isDryRun));
+                foreach (var child in table.Children) {
+                    reports.Add(
+                        DeployTable(
+                            db,
+                            child.Table,
+                            FlattenChildRows(tableRows, table, child),
+                            isDryRun));
+                }
             }
             if (!isDryRun) {
                 db.CommitTransaction();
@@ -53,7 +67,7 @@ public static class Deployer {
     private static TableDeployReport DeployTable(
         SqliteDatabase db,
         YbindTable table,
-        string dataTreePath,
+        IReadOnlyList<DataRow> ybdsRows,
         bool isDryRun) {
         if (!db.TableExists(table.Table)) {
             throw new YamlBaothException(
@@ -71,7 +85,6 @@ public static class Deployer {
             }
         }
 
-        var ybdsRows = DataTreeReader.ReadTableFile(dataTreePath, table);
         var dbRows = db.ReadTable(
             table.Table,
             fields.Select(f => f.Column).ToList(),
@@ -171,5 +184,51 @@ public static class Deployer {
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Flattens the child rows of <paramref name="table"/> declared as
+    /// <paramref name="child"/> into the child table's rows for deployment: the
+    /// child's rows of every parent row, in order, with the relation columns
+    /// (<see cref="YbindChild.To"/>) filled from the parent row's relation
+    /// columns (<see cref="YbindChild.From"/>).
+    /// </summary>
+    private static IReadOnlyList<DataRow> FlattenChildRows(
+        IReadOnlyList<TableRow> tableRows,
+        YbindTable table,
+        YbindChild child) {
+        var parentFieldByColumn = table.Fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column);
+        var childFieldByColumn = child.Table.Fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column);
+        var rows = new List<DataRow>();
+        foreach (var row in tableRows) {
+            var childRows = row.Children.FirstOrDefault(c => c.Child == child)?.Rows;
+            if (childRows == null || childRows.Count == 0) {
+                continue;
+            }
+            foreach (var childRow in childRows) {
+                var values = childRow.Values
+                    .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+                for (var i = 0; i < child.To.Count; i++) {
+                    values[childFieldByColumn[child.To[i]].Name] =
+                        row.Values[parentFieldByColumn[child.From[i]].Name];
+                }
+                rows.Add(new DataRow(values));
+            }
+        }
+        var pkFields = child.Table.PrimaryKeyFields.ToList();
+        rows.Sort((a, b) => {
+            foreach (var field in pkFields) {
+                var cmp = RowValueComparer.Compare(a[field.Name], b[field.Name]);
+                if (cmp != 0) {
+                    return cmp;
+                }
+            }
+            return 0;
+        });
+        return rows;
     }
 }

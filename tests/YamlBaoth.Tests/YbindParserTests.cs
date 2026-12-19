@@ -356,4 +356,210 @@ public class YbindParserTests {
         action.Should().Throw<YamlBaothException>()
             .WithMessage("*empty*");
     }
+
+    private static string YbindWith(string tables) =>
+        "yamlbaoth-version: 1.0.0\n"
+        + "layers:\n"
+        + "  - name: layer\n"
+        + "    tables:\n"
+        + tables
+        + "database:\n"
+        + "  provider: sqlite\n"
+        + "  connection-string: \"Data Source=test.db\"\n";
+
+    [Fact]
+    public void ParseText_Children_ParseWithDefaults() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "          - name\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [id]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - column: id\n"
+            + "                is-primary: true\n"
+            + "              - column: item-id\n"
+            + "                is-primary: true\n"
+            + "              - label\n");
+
+        var file = Parse(yaml);
+
+        var table = file.Layers[0].Tables[0];
+        var child = table.Children.Should().ContainSingle().Which;
+        child.Table.Table.Should().Be("main.tags");
+        child.Key.Should().Be("tags");
+        child.From.Should().BeEquivalentTo(new[] { "id" });
+        child.To.Should().BeEquivalentTo(new[] { "item-id" });
+        child.Table.DoInsert.Should().BeTrue();
+        child.Table.Fields.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void ParseText_ChildMissingRelation_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*missing required member 'relation'*");
+    }
+
+    [Fact]
+    public void ParseText_ChildMissingFrom_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*missing required member 'from'*");
+    }
+
+    [Fact]
+    public void ParseText_ChildMismatchedTupleLengths_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "          - name\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [id, name]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*mismatched tuple lengths*");
+    }
+
+    [Fact]
+    public void ParseText_ChildFromUnknownColumn_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [bogus]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*not a column of parent table*");
+    }
+
+    [Fact]
+    public void ParseText_ChildToUnknownColumn_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [id]\n"
+            + "              to: [bogus]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*not a column of the child table*");
+    }
+
+    [Fact]
+    public void ParseText_ChildKeyCollidesWithFieldName_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "          - name\n"
+            + "        children:\n"
+            + "          - table: main.name\n"
+            + "            relation:\n"
+            + "              from: [id]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*collides*");
+    }
+
+    [Fact]
+    public void ParseText_ChildDeclaredUnderTwoParents_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [id]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n"
+            + "      - table: main.other\n"
+            + "        fields:\n"
+            + "          - other-id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [other-id]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*declared as a child*");
+    }
+
+    [Fact]
+    public void ParseText_ChildAlsoTopLevel_Throws() {
+        var yaml = YbindWith(
+            "      - table: main.items\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "        children:\n"
+            + "          - table: main.tags\n"
+            + "            relation:\n"
+            + "              from: [id]\n"
+            + "              to: [item-id]\n"
+            + "            fields:\n"
+            + "              - id\n"
+            + "              - item-id\n"
+            + "      - table: main.tags\n"
+            + "        fields:\n"
+            + "          - id\n"
+            + "          - item-id\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlBaothException>()
+            .WithMessage("*both as a top-level table*");
+    }
 }

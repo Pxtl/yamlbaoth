@@ -16,13 +16,17 @@ namespace YamlBaoth.Ybind;
 /// Whether deploy may delete rows of this table missing from the data tree.
 /// </param>
 /// <param name="Fields">The table's column declarations, in declared order.</param>
+/// <param name="Children">
+/// The child tables nested under this table, in declared order.
+/// </param>
 public sealed record class YbindTable(
     string Table,
     string Name,
     bool DoInsert,
     bool DoUpdate,
     bool DoDelete,
-    IReadOnlyList<YbindField> Fields) {
+    IReadOnlyList<YbindField> Fields,
+    IReadOnlyList<YbindChild> Children) {
     /// <summary>The table's primary-key fields, in declared order.</summary>
     public IReadOnlyList<YbindField> PrimaryKeyFields
         => Fields.Where(f => f.IsPrimary).ToList();

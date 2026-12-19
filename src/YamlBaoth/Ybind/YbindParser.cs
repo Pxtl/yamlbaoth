@@ -130,6 +130,7 @@ public static class YbindParser {
             }
         }
         ValidateTableNames(tables);
+        ValidateChildDeclarations(tables);
         return new YbindLayer(name, tables);
     }
 
@@ -140,8 +141,10 @@ public static class YbindParser {
         bool doUpdate = true;
         bool doDelete = true;
         YamlNode? fieldsNode = null;
+        YamlNode? childrenNode = null;
         var known = new HashSet<string> {
             "table", "name", "do-insert", "do-update", "do-delete", "fields",
+            "children",
         };
         foreach (var entry in IterateEntries(map, known, $"table in layer '{layerName}'")) {
             switch (entry.Key) {
@@ -163,6 +166,9 @@ public static class YbindParser {
                 case "fields":
                     fieldsNode = entry.Value;
                     break;
+                case "children":
+                    childrenNode = entry.Value;
+                    break;
             }
         }
         if (table == null || table.Length == 0) {
@@ -178,13 +184,15 @@ public static class YbindParser {
         }
 
         var fields = ParseFields(fieldsNode, table);
+        var children = ParseChildren(childrenNode, table, fields);
         return new YbindTable(
             table,
             name ?? table.Substring(table.IndexOf('.') + 1),
             doInsert,
             doUpdate,
             doDelete,
-            fields);
+            fields,
+            children);
     }
 
     private static IReadOnlyList<YbindField> ParseFields(
@@ -296,6 +304,28 @@ public static class YbindParser {
         }
     }
 
+    private static void ValidateChildDeclarations(IReadOnlyList<YbindTable> tables) {
+        var topLevel = new HashSet<string>(tables.Select(t => t.Table));
+        var childParents = new Dictionary<string, string>();
+        foreach (var table in tables) {
+            foreach (var child in table.Children) {
+                if (topLevel.Contains(child.Table.Table)) {
+                    throw new YamlBaothException(
+                        $"table '{child.Table.Table}' is declared both as a "
+                        + $"top-level table and as a child of table '{table.Table}'; "
+                        + "a child table must not also be a top-level table");
+                }
+                if (childParents.TryGetValue(child.Table.Table, out var parent)) {
+                    throw new YamlBaothException(
+                        $"table '{child.Table.Table}' is declared as a child of both "
+                        + $"'" + parent + "' and '" + table.Table
+                        + "'; a child table may be declared only once");
+                }
+                childParents[child.Table.Table] = table.Table;
+            }
+        }
+    }
+
     private static void ValidateFields(IReadOnlyList<YbindField> fields, string table) {
         var seenColumns = new HashSet<string>();
         var seenNames = new HashSet<string>();
@@ -309,6 +339,195 @@ public static class YbindParser {
                     $"field name '{field.Name}' is used more than once in table '{table}'");
             }
         }
+    }
+
+    private static IReadOnlyList<YbindChild> ParseChildren(
+        YamlNode? node,
+        string table,
+        IReadOnlyList<YbindField> parentFields) {
+        if (node == null) {
+            return Array.Empty<YbindChild>();
+        }
+        if (!(node is YamlSequenceNode seq)) {
+            throw Fail(node, $"expected 'children' of table '{table}' to be a list");
+        }
+        var children = new List<YbindChild>();
+        foreach (var child in seq.Children) {
+            children.Add(
+                ParseChild(
+                    RequireMapping(child, $"a child of table '{table}'"),
+                    table,
+                    parentFields));
+        }
+        var keys = new HashSet<string>(
+            parentFields.Where(f => !f.DoIgnore).Select(f => f.Name));
+        foreach (var child in children) {
+            if (!keys.Add(child.Key)) {
+                throw Fail(
+                    node,
+                    $"child key '{child.Key}' of table '{table}' collides with "
+                    + "a field name or a sibling child key");
+            }
+        }
+        return children;
+    }
+
+    private static YbindChild ParseChild(
+        YamlMappingNode map,
+        string parentTable,
+        IReadOnlyList<YbindField> parentFields) {
+        string? table = null;
+        bool doInsert = true;
+        bool doUpdate = true;
+        bool doDelete = true;
+        YamlNode? relationNode = null;
+        YamlNode? fieldsNode = null;
+        var known = new HashSet<string> {
+            "table", "relation", "fields", "do-insert", "do-update", "do-delete",
+        };
+        foreach (var entry in IterateEntries(map, known, $"a child of table '{parentTable}'")) {
+            switch (entry.Key) {
+                case "table":
+                    table = RequireScalar(entry.Value, "child 'table'").Value;
+                    break;
+                case "relation":
+                    relationNode = entry.Value;
+                    break;
+                case "fields":
+                    fieldsNode = entry.Value;
+                    break;
+                case "do-insert":
+                    doInsert = RequireBool(entry.Value, "child 'do-insert'");
+                    break;
+                case "do-update":
+                    doUpdate = RequireBool(entry.Value, "child 'do-update'");
+                    break;
+                case "do-delete":
+                    doDelete = RequireBool(entry.Value, "child 'do-delete'");
+                    break;
+            }
+        }
+        if (table == null || table.Length == 0) {
+            throw Fail(map, "child is missing required member 'table'");
+        }
+        if (table.Count(c => c == '.') != 1) {
+            throw Fail(
+                map,
+                $"child table '{table}' must be declared in 'schema.tablename' form");
+        }
+        if (fieldsNode == null) {
+            throw Fail(map, $"child '{table}' is missing required member 'fields'");
+        }
+
+        var fields = ParseFields(fieldsNode, table);
+        var relation = ParseRelation(relationNode, map, table);
+
+        var parentColumns = new HashSet<string>(
+            parentFields.Where(f => !f.DoIgnore).Select(f => f.Column));
+        foreach (var column in relation.From) {
+            if (!parentColumns.Contains(column)) {
+                throw Fail(
+                    map,
+                    $"relation 'from' column '{column}' of child '{table}' is "
+                    + $"not a column of parent table '{parentTable}'");
+            }
+        }
+        var childColumns = new HashSet<string>(
+            fields.Where(f => !f.DoIgnore).Select(f => f.Column));
+        foreach (var column in relation.To) {
+            if (!childColumns.Contains(column)) {
+                throw Fail(
+                    map,
+                    $"relation 'to' column '{column}' of child '{table}' is not "
+                    + "a column of the child table");
+            }
+        }
+
+        return new YbindChild(
+            new YbindTable(
+                table,
+                table.Substring(table.IndexOf('.') + 1),
+                doInsert,
+                doUpdate,
+                doDelete,
+                fields,
+                Array.Empty<YbindChild>()),
+            relation.From,
+            relation.To);
+    }
+
+    private static (IReadOnlyList<string> From, IReadOnlyList<string> To) ParseRelation(
+        YamlNode? node,
+        YamlMappingNode childMap,
+        string table) {
+        if (node == null) {
+            throw Fail(
+                childMap,
+                $"child '{table}' is missing required member 'relation'");
+        }
+        var relation = RequireMapping(node, $"the 'relation' of child '{table}'");
+        YamlNode? fromNode = null;
+        YamlNode? toNode = null;
+        var known = new HashSet<string> { "from", "to" };
+        foreach (var entry in IterateEntries(
+            relation,
+            known,
+            $"the 'relation' of child '{table}'")) {
+            switch (entry.Key) {
+                case "from":
+                    fromNode = entry.Value;
+                    break;
+                case "to":
+                    toNode = entry.Value;
+                    break;
+            }
+        }
+        var from = fromNode == null
+            ? throw Fail(
+                relation,
+                $"the 'relation' of child '{table}' is missing required member 'from'")
+            : ParseRelationTuple(fromNode, "from", table);
+        var to = toNode == null
+            ? throw Fail(
+                relation,
+                $"the 'relation' of child '{table}' is missing required member 'to'")
+            : ParseRelationTuple(toNode, "to", table);
+        if (from.Count != to.Count) {
+            throw Fail(
+                relation,
+                $"the 'relation' of child '{table}' has mismatched tuple lengths "
+                + $"('from' has {from.Count} columns, 'to' has {to.Count} columns)");
+        }
+        return (from, to);
+    }
+
+    private static IReadOnlyList<string> ParseRelationTuple(
+        YamlNode node,
+        string member,
+        string table) {
+        if (!(node is YamlSequenceNode seq)) {
+            throw Fail(
+                node,
+                $"expected relation '{member}' of child '{table}' to be a list of column names");
+        }
+        var columns = new List<string>();
+        foreach (var child in seq.Children) {
+            var column = RequireScalar(
+                child,
+                $"relation '{member}' of child '{table}'").Value;
+            if (column == null || column.Length == 0) {
+                throw Fail(
+                    child,
+                    $"relation '{member}' of child '{table}' must not name an empty column");
+            }
+            columns.Add(column);
+        }
+        if (columns.Count == 0) {
+            throw Fail(
+                node,
+                $"relation '{member}' of child '{table}' must name at least one column");
+        }
+        return columns;
     }
 
     private static IReadOnlyList<YbindField> InferPrimaryKey(
