@@ -1,9 +1,9 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/YamlBaoth/YamlBaoth.csproj" />
-    <Project Path="src/YamlBaoth.Cli/YamlBaoth.Cli.csproj" />
+    <Project Path="src/Yamlbaoth/Yamlbaoth.csproj" />
+    <Project Path="src/Yamlbaoth.Cli/Yamlbaoth.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/YamlBaoth.Tests/YamlBaoth.Tests.csproj" />
+    <Project Path="tests/Yamlbaoth.Tests/Yamlbaoth.Tests.csproj" />
   </Folder>
 </Solution>
