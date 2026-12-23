@@ -20,8 +20,8 @@ public static class DataTreeWriter {
         string path,
         YbindTable table,
         IReadOnlyList<DataTreeRow> rows) {
-        var tableDir = Path.GetDirectoryName(Path.GetFullPath(path));
-        Directory.CreateDirectory(tableDir);
+        var dirPath = Path.GetDirectoryName(Path.GetFullPath(path));
+        Directory.CreateDirectory(dirPath);
 
         var seq = new YamlSequenceNode();
         foreach (var row in rows) {

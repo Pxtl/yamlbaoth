@@ -3,8 +3,11 @@ using YamlDotNet.RepresentationModel;
 namespace Yamlbaoth.YbindModel;
 
 /// <summary>
-/// Parses ybind files. Parsing is strict: any unknown member at any level is an
-/// error so that typos cannot silently change what gets deployed.
+/// Parses ybind files. Parsing walks the <c>YamlDotNet</c> representation model
+/// directly rather than using the higher-level <c>Deserializer</c> API, so that
+/// strict validation (any unknown member at any level is an error) can report
+/// the offending line. This keeps typos from silently changing what gets
+/// deployed.
 /// </summary>
 public static class YbindParser {
     /// <summary>
