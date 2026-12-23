@@ -4,7 +4,7 @@ namespace Yamlbaoth.YbindModel;
 /// A single column of a <see cref="YbindTable"/> as declared in the ybind file.
 /// </summary>
 /// <param name="Name">
-/// The name the field is known by in the data tree (defaults to <paramref name="Column"/>
+/// The name of the field as used in the data tree (defaults to <paramref name="Column"/>
 /// when the ybind does not declare an explicit name).
 /// </param>
 /// <param name="Column">The actual database column name.</param>

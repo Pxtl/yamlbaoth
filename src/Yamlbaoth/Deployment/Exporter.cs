@@ -16,7 +16,7 @@ public static class Exporter {
     /// <param name="ybind">The resolved ybind to export.</param>
     public static void Export(
         Ybind ybind) {
-        using var db = new SqliteDatabase(ybind.ConnectionString);
+        using var db = SqliteConnectionFactory.Instance.Connect(ybind.ConnectionString);
         foreach (var table in ybind.Layers[0].Tables) {
             if (!db.TableExists(table.Table)) {
                 throw new YamlbaothException(
@@ -38,12 +38,12 @@ public static class Exporter {
                 fields.Select(f => f.Column).ToList(),
                 table.PrimaryKeyFields.Select(f => f.Column).ToList());
             var rows = dbRows
-                .Select(dbRow => new DataRow(
+                .Select(dbRow => new DataTreeRow(
                     fields.ToDictionary(
                         f => f.Name,
                         f => dbRow[f.Column])))
                 .ToList();
-            DataTreeWriter.WriteTableFile(
+            DataTreeWriter.WriteDatasetFile(
                 Path.Combine(
                     ybind.DataTreeDirectoryPath,
                     table.Name + DataTreeReader.FileExtension),

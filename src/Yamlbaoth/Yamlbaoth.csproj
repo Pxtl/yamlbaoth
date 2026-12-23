@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="PxtlCa.Collections" Version="0.3.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 

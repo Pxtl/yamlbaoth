@@ -190,7 +190,7 @@ public class DeployerTests {
     }
 
     [Fact]
-    public void Deploy_DoInsertFalse_NewRow_Throws() {
+    public void Deploy_DoInsertFalse_NewRow_Skips() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
         fx.WriteYbind(doInsert: "false");
@@ -198,12 +198,12 @@ public class DeployerTests {
 
         var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
 
-        action.Should().Throw<YamlbaothException>();
+        action.Should().NotThrow();
         fx.ReadDb().Should().BeEmpty();
     }
 
     [Fact]
-    public void Deploy_DoUpdateFalse_ChangedRow_Throws() {
+    public void Deploy_DoUpdateFalse_ChangedRow_Skips() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
         fx.InsertRow(1, "stale");
@@ -212,24 +212,27 @@ public class DeployerTests {
 
         var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
 
-        action.Should().Throw<YamlbaothException>();
+        action.Should().NotThrow();
         fx.ReadDb().Should().BeEquivalentTo(
             new[] { (Id: 1L, Label: "stale") });
     }
 
     [Fact]
-    public void Deploy_DoDeleteFalse_ExtraRow_Throws() {
+    public void Deploy_DoDeleteFalse_ExtraRow_Skips() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
         fx.InsertRow(2, "stale");
         fx.WriteYbind(doDelete: "false");
         fx.WriteData(OneRow);
 
         var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
 
-        action.Should().Throw<YamlbaothException>();
-        fx.ReadDb().Should().BeEquivalentTo(
-            new[] { (Id: 2L, Label: "stale") });
+        action.Should().NotThrow();
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "stale"),
+        });
     }
 
     [Fact]
@@ -254,7 +257,7 @@ public class DeployerTests {
         var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
 
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*no data-tree file*");
+            .WithMessage("*no dataset file*");
     }
 
     [Fact]

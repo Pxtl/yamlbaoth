@@ -45,14 +45,14 @@ public class YbindParserTests {
 
         file.Database.Should().Be(new YbindDatabase(
             "sqlite",
-            "merge"));
+            "InMemoryMerge"));
         file.ConnectionString.Should().Be("Data Source=test.db");
     }
 
     [Fact]
     public void ParseText_FullyDeclared_ParsesEverything() {
         var file = Parse(
-            "yamlbaoth-version: 1.0.0-beta.1\n"
+            "yamlbaoth-version: 1.0.0\n"
             + "data-directory: data\n"
             + "layers:\n"
             + "  - name: layer\n"
@@ -71,9 +71,9 @@ public class YbindParserTests {
             + "database:\n"
             + "  provider: sqlite\n"
             + "  connection-string: \"Data Source=test.db\"\n"
-            + "  strategy: merge\n");
+            + "  strategy: InMemoryMerge\n");
 
-        file.Version.Should().Be("1.0.0-beta.1");
+        file.Version.Should().Be("1.0.0");
         file.DataTreeDirectoryPath.Should().Be("data");
         var table = file.Layers[0].Tables[0];
         table.Name.Should().Be("things");
@@ -112,11 +112,11 @@ public class YbindParserTests {
     }
 
     [Fact]
-    public void ParseText_NonSemverVersion_Throws() {
-        var yaml = Valid.Replace("1.0.0", "1.0");
+    public void ParseText_InvalidVersion_Throws() {
+        var yaml = Valid.Replace("1.0.0", "abc");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*semver*");
+            .WithMessage("*version*");
     }
 
     [Fact]

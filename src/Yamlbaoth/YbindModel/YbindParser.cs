@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using YamlDotNet.RepresentationModel;
 
 namespace Yamlbaoth.YbindModel;
@@ -8,26 +7,24 @@ namespace Yamlbaoth.YbindModel;
 /// error so that typos cannot silently change what gets deployed.
 /// </summary>
 public static class YbindParser {
-    private static readonly Regex Semver =
-        new(@"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$", RegexOptions.Compiled);
-
     /// <summary>
     /// Parses the ybind file at <paramref name="path"/>.
     /// </summary>
     public static Ybind ParseFile(string path) {
-        string text;
-        using (var reader = new StreamReader(path)) {
-            text = reader.ReadToEnd();
-        }
-        return ParseText(text);
+        using var reader = new StreamReader(path);
+        return ParseReader(reader);
     }
 
     /// <summary>
     /// Parses ybind file content from a string.
     /// </summary>
     public static Ybind ParseText(string yaml) {
-        YamlStream stream = new();
         using var reader = new StringReader(yaml);
+        return ParseReader(reader);
+    }
+
+    private static Ybind ParseReader(TextReader reader) {
+        YamlStream stream = new();
         stream.Load(reader);
         if (stream.Documents.Count == 0 || stream.Documents[0].RootNode == null) {
             throw new YamlbaothException("ybind file is empty");
@@ -64,10 +61,10 @@ public static class YbindParser {
         if (version == null) {
             throw Fail(map, "missing required member 'yamlbaoth-version'");
         }
-        if (!Semver.IsMatch(version)) {
+        if (!Version.TryParse(version, out _)) {
             throw Fail(
                 map,
-                $"invalid 'yamlbaoth-version' '{version}': expected semver (eg '1.0.0')");
+                $"invalid 'yamlbaoth-version' '{version}': expected a version (eg '1.0.0')");
         }
         if (layersNode == null) {
             throw Fail(map, "missing required member 'layers'");
@@ -270,7 +267,7 @@ public static class YbindParser {
                     break;
             }
         }
-        var strategy = strategyText ?? "merge";
+        var strategy = strategyText ?? "InMemoryMerge";
         if (provider == null || provider.Length == 0) {
             throw Fail(map, "database is missing required member 'provider'");
         }
@@ -282,10 +279,10 @@ public static class YbindParser {
         if (connectionString == null || connectionString.Length == 0) {
             throw Fail(map, "database is missing required member 'connection-string'");
         }
-        if (strategy != "merge") {
+        if (strategy != "InMemoryMerge") {
             throw Fail(
                 map,
-                $"unknown deployment strategy '{strategy}' (only 'merge' for now)");
+                $"unknown deployment strategy '{strategy}' (only 'InMemoryMerge' for now)");
         }
         return (provider, connectionString, strategy);
     }

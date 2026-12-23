@@ -6,9 +6,9 @@ namespace Yamlbaoth.Deployment;
 
 /// <summary>
 /// Deploys the data tree to the database. The only strategy for now is
-/// "merge": rows of the data tree missing from the database are inserted,
-/// rows present in both are updated when they differ, and rows of the
-/// database missing from the data tree are deleted.
+/// "InMemoryMerge": rows of the data tree missing from the database are
+/// inserted, rows present in both are updated when they differ, and rows of
+/// the database missing from the data tree are deleted.
 /// </summary>
 public static class Deployer {
     /// <summary>
@@ -23,7 +23,7 @@ public static class Deployer {
     public static DeployResult Deploy(
         Ybind ybind,
         bool isDryRun = false) {
-        using var db = new SqliteDatabase(ybind.ConnectionString);
+        using var db = SqliteConnectionFactory.Instance.Connect(ybind.ConnectionString);
         var reports = new List<TableDeployReport>();
         if (!isDryRun) {
             db.BeginTransaction();
@@ -66,61 +66,51 @@ public static class Deployer {
             }
         }
 
-        var ybdsRows = DataTreeReader.ReadTableFile(dataTreePath, table);
+        var ybdsRows = DataTreeReader.ReadDatasetFile(dataTreePath, table);
         var dbRows = db.ReadTable(
             table.Table,
             fields.Select(f => f.Column).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column).ToList());
 
         var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromDataRow(row, table),
+            row => PkKey.FromDataTreeRow(row, table),
             row => row);
         var dbMap = dbRows.ToDictionary(
             row => PkKey.FromDatabaseRow(row, table),
             row => row);
 
-        var toInsert = new List<DataRow>();
-        var toUpdate = new List<(DataRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
+        // do-insert / do-update / do-delete are silent skips: when a flag is
+        // false the affected rows are simply left alone.
+        var toInsert = new List<DataTreeRow>();
+        var toUpdate = new List<(DataTreeRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
         foreach (var entry in ybdsMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {
                     toInsert.Add(entry.Value);
-                } else {
-                    throw new YamlbaothException(
-                        $"table '{table.Name}' has do-insert: false, but the data "
-                        + $"tree contains row {entry.Key} missing from the database");
                 }
                 continue;
             }
-            if (!table.DoUpdate && RowDiffers(entry.Value, dbRow, fields)) {
-                throw new YamlbaothException(
-                    $"table '{table.Name}' has do-update: false, but row {entry.Key} "
-                    + "differs between the data tree and the database");
-            }
-            if (RowDiffers(entry.Value, dbRow, fields)) {
+            if (table.DoUpdate && RowDiffers(entry.Value, dbRow, fields)) {
                 toUpdate.Add((entry.Value, dbRow));
             }
         }
 
         var toDelete = new List<PkKey>();
         foreach (var entry in dbMap) {
-            if (!ybdsMap.ContainsKey(entry.Key)) {
-                if (table.DoDelete) {
-                    toDelete.Add(entry.Key);
-                } else {
-                    throw new YamlbaothException(
-                        $"table '{table.Name}' has do-delete: false, but the "
-                        + $"database contains row {entry.Key} missing from the data tree");
-                }
+            if (!ybdsMap.ContainsKey(entry.Key) && table.DoDelete) {
+                toDelete.Add(entry.Key);
             }
         }
 
         if (!isDryRun) {
-            foreach (var row in toInsert) {
-                db.InsertRow(
+            if (toInsert.Count > 0) {
+                db.BulkInsert(
                     table.Table,
-                    fields
-                        .Select(f => new ColumnValue(f.Column, row[f.Name]))
+                    fields.Select(f => f.Column).ToList(),
+                    toInsert
+                        .Select(row => fields
+                            .Select(f => row[f.Name])
+                            .ToList())
                         .ToList());
             }
             foreach (var (ybdsRow, dbRow) in toUpdate) {
@@ -140,10 +130,15 @@ public static class Deployer {
                             .ToList());
                 }
             }
-            foreach (var key in toDelete) {
-                db.DeleteRow(
+            if (toDelete.Count > 0) {
+                db.BulkDelete(
                     table.Table,
-                    key.ToColumnValues(table));
+                    table.PrimaryKeyFields.Select(f => f.Column).ToList(),
+                    toDelete
+                        .Select(key => key.ToColumnValues(table)
+                            .Select(cv => cv.Value)
+                            .ToList())
+                        .ToList());
             }
         }
 
@@ -155,7 +150,7 @@ public static class Deployer {
     }
 
     private static bool RowDiffers(
-        DataRow ybdsRow,
+        DataTreeRow ybdsRow,
         IReadOnlyDictionary<string, object?> dbRow,
         IReadOnlyList<YbindField> fields) {
         foreach (var field in fields) {

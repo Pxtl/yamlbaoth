@@ -40,14 +40,14 @@ public class DataTreeWriterTests {
             Field("active"),
             Field("note"));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> {
+            new DataTreeRow(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["count"] = 1.5,
                 ["label"] = "alpha",
                 ["active"] = true,
                 ["note"] = null,
             }),
-            new DataRow(new Dictionary<string, object?> {
+            new DataTreeRow(new Dictionary<string, object?> {
                 ["id"] = 2L,
                 ["count"] = 2.25,
                 ["label"] = "bêta",
@@ -57,13 +57,13 @@ public class DataTreeWriterTests {
         };
         var path = Path.Combine(dir.Path, "sub", "items.ybds.yaml");
 
-        DataTreeWriter.WriteTableFile(path, table, rows);
-        var read = DataTreeReader.ReadTableFile(path, table);
+        DataTreeWriter.WriteDatasetFile(path, table, rows);
+        var read = DataTreeReader.ReadDatasetFile(path, table);
 
         read.Should().HaveCount(2);
         foreach (var (readRow, row) in read.Zip(rows)) {
             foreach (var field in table.Fields) {
-                DataRow.ValuesEqual(
+                DataTreeRow.ValuesEqual(
                         readRow[field.Name],
                         row[field.Name])
                     .Should()
@@ -75,16 +75,16 @@ public class DataTreeWriterTests {
     }
 
     [Fact]
-    public void WriteTableFile_WritesInGivenOrder() {
+    public void WriteDatasetFile_WritesInGivenOrder() {
         using var dir = new TempDir();
         var table = Table(Field("id", true));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> { ["id"] = 2L }),
-            new DataRow(new Dictionary<string, object?> { ["id"] = 1L }),
+            new DataTreeRow(new Dictionary<string, object?> { ["id"] = 2L }),
+            new DataTreeRow(new Dictionary<string, object?> { ["id"] = 1L }),
         };
         var path = Path.Combine(dir.Path, "items.ybds.yaml");
 
-        DataTreeWriter.WriteTableFile(path, table, rows);
+        DataTreeWriter.WriteDatasetFile(path, table, rows);
         var text = File.ReadAllText(path);
 
         text.IndexOf("id: 2").Should().BeGreaterOrEqualTo(0);
@@ -93,18 +93,18 @@ public class DataTreeWriterTests {
     }
 
     [Fact]
-    public void WriteTableFile_BlobValue_Throws() {
+    public void WriteDatasetFile_BlobValue_Throws() {
         using var dir = new TempDir();
         var table = Table(Field("id", true), Field("data"));
         var rows = new[] {
-            new DataRow(new Dictionary<string, object?> {
+            new DataTreeRow(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["data"] = new byte[] { 1 },
             }),
         };
         var path = Path.Combine(dir.Path, "items.ybds.yaml");
 
-        var action = () => DataTreeWriter.WriteTableFile(path, table, rows);
+        var action = () => DataTreeWriter.WriteDatasetFile(path, table, rows);
 
         action.Should().Throw<YamlbaothException>().WithMessage("*blob*");
     }

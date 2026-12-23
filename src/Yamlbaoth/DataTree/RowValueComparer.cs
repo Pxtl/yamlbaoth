@@ -1,8 +1,9 @@
 namespace Yamlbaoth.DataTree;
 
 /// <summary>
-/// Value semantics for data-tree values: strict equality (as used by the merge
-/// strategy) and a total ordering (as used to sort rows by primary key).
+/// Value semantics for data-tree values: strict equality (as used by the
+/// InMemoryMerge strategy) and a total ordering (as used to sort rows by
+/// primary key).
 /// </summary>
 public static class RowValueComparer {
     /// <summary>
@@ -75,7 +76,28 @@ public static class RowValueComparer {
         if (cmp != 0) {
             return cmp;
         }
-        return a.GetType() == b.GetType() ? 0 : a is long ? -1 : 1;
+        if (a.GetType() == b.GetType()) {
+            return 0;
+        }
+        return a is long ? -1 : 1;
+    }
+
+    /// <summary>
+    /// Orders two rows by their primary-key fields (in order), using
+    /// <see cref="Compare"/> per field. Reused wherever rows must be ordered by
+    /// primary key.
+    /// </summary>
+    public static int CompareDataTreeRows(
+        DataTreeRow left,
+        DataTreeRow right,
+        IReadOnlyList<string> primaryKeys) {
+        foreach (var pk in primaryKeys) {
+            var cmp = Compare(left[pk], right[pk]);
+            if (cmp != 0) {
+                return cmp;
+            }
+        }
+        return 0;
     }
 
     private static int CompareBlobs(byte[] a, byte[] b) {

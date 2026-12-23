@@ -53,17 +53,17 @@ public class ExporterTests {
                 + $"  connection-string: \"Data Source={DbPath}\"\n");
         }
 
-        public IReadOnlyList<DataRow> ReadData(YbindTable table)
-            => DataTreeReader.ReadTableFile(DataPath, table);
+        public IReadOnlyList<DataTreeRow> ReadData(YbindTable table)
+            => DataTreeReader.ReadDatasetFile(DataPath, table);
 
         public static YbindTable ItemsTable()
-            => new(
-                "main.items",
-                "items",
-                true,
-                true,
-                true,
-                new[] {
+            => new YbindTable(
+                Table: "main.items",
+                Name: "items",
+                DoInsert: true,
+                DoUpdate: true,
+                DoDelete: true,
+                Fields: new[] {
                     new YbindField("id", "id", true, false),
                     new YbindField("label", "label", false, false),
                 });

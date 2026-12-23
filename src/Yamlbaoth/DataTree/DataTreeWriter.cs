@@ -8,25 +8,26 @@ using Yamlbaoth.YbindModel;
 namespace Yamlbaoth.DataTree;
 
 /// <summary>
-/// Writes data-tree files (".ybds.yaml"). Rows are written in the order given;
+/// Writes dataset files (".ybds.yaml"). Rows are written in the order given;
 /// callers must pass them sorted by primary key.
 /// </summary>
 public static class DataTreeWriter {
     /// <summary>
-    /// Writes <paramref name="rows"/> to the data-tree file at <paramref name="path"/>,
-    /// one row mapping per line-group, fields in the table's declared order.
+    /// Writes <paramref name="rows"/> to the dataset file at <paramref name="path"/>,
+    /// one row per line-group, fields in the table's declared order.
     /// </summary>
-    public static void WriteTableFile(
+    public static void WriteDatasetFile(
         string path,
         YbindTable table,
-        IReadOnlyList<DataRow> rows) {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-        Directory.CreateDirectory(directory);
+        IReadOnlyList<DataTreeRow> rows) {
+        var tableDir = Path.GetDirectoryName(Path.GetFullPath(path));
+        Directory.CreateDirectory(tableDir);
 
         var seq = new YamlSequenceNode();
         foreach (var row in rows) {
             var map = new YamlMappingNode();
             foreach (var field in table.Fields.Where(f => !f.DoIgnore)) {
+                // Field names are plain scalars; values are quoted in ValueNode.
                 map.Children.Add(
                     new YamlScalarNode(field.Name),
                     ValueNode(row[field.Name], field, table));
@@ -38,6 +39,11 @@ public static class DataTreeWriter {
         stream.Save(writer);
     }
 
+    /// <summary>
+    /// Renders a data-tree value as a YAML scalar. Strings are single-quoted so
+    /// a value like "on" round-trips as the string "on" rather than the boolean
+    /// true; the other value types are plain scalars.
+    /// </summary>
     private static YamlScalarNode ValueNode(
         object? value,
         YbindField field,

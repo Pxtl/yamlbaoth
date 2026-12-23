@@ -6,23 +6,23 @@ using Yamlbaoth.YbindModel;
 namespace Yamlbaoth.DataTree;
 
 /// <summary>
-/// Reads data-tree files (".ybds.yaml"). A table's file is a YAML list of row
-/// mappings; rows are returned sorted by the table's primary key.
+/// Reads dataset files (".ybds.yaml"). A table's dataset is a YAML list of
+/// rows; rows are returned sorted by the table's primary key.
 /// </summary>
 public static class DataTreeReader {
     /// <summary>
-    /// The data-tree file extension for a table's rows.
+    /// The file extension for a table's dataset (the "ds" in ".ybds.yaml").
     /// </summary>
     public const string FileExtension = ".ybds.yaml";
 
     /// <summary>
-    /// Reads the data-tree file at <paramref name="path"/> for <paramref name="table"/>.
+    /// Reads the dataset at <paramref name="path"/> for <paramref name="table"/>.
     /// The file must exist; an empty file is an empty table.
     /// </summary>
-    public static IReadOnlyList<DataRow> ReadTableFile(string path, YbindTable table) {
+    public static IReadOnlyList<DataTreeRow> ReadDatasetFile(string path, YbindTable table) {
         if (!File.Exists(path)) {
             throw new YamlbaothException(
-                $"no data-tree file for table '{table.Name}' at '{path}'");
+                $"no dataset file for table '{table.Name}' at '{path}'");
         }
         string text;
         using (var fileReader = new StreamReader(path)) {
@@ -34,15 +34,15 @@ public static class DataTreeReader {
         var root = stream.Documents.Count == 0 ? null : stream.Documents[0].RootNode;
         if (root is null
             || (root is YamlScalarNode emptyScalar && emptyScalar.Value == "")) {
-            return Array.Empty<DataRow>();
+            return Array.Empty<DataTreeRow>();
         }
         if (!(root is YamlSequenceNode seq)) {
             throw Fail(
                 root,
-                $"data-tree file for table '{table.Name}' must be a list of rows");
+                $"dataset file for table '{table.Name}' must be a list of rows");
         }
 
-        var rows = new List<DataRow>();
+        var rows = new List<DataTreeRow>();
         foreach (var child in seq.Children) {
             rows.Add(ParseRow(child, table));
         }
@@ -51,27 +51,40 @@ public static class DataTreeReader {
         return rows;
     }
 
-    private static DataRow ParseRow(YamlNode node, YbindTable table) {
-        if (!(node is YamlMappingNode map)) {
+    private static DataTreeRow ParseRow(YamlNode node, YbindTable table) {
+        if (!(node is YamlMappingNode rowNode)) {
             throw Fail(node, $"a row of table '{table.Name}' must be a mapping of fields");
         }
-        var known = new HashSet<string>(
+        var knownFieldNames = new HashSet<string>(
             table.Fields.Where(f => !f.DoIgnore).Select(f => f.Name));
         var values = new Dictionary<string, object?>();
-        foreach (var entry in IterateEntries(map, known, table)) {
+        foreach (var entry in IterateEntries(rowNode, knownFieldNames, table)) {
             values[entry.Key] = ParseScalar(entry.Value, entry.Key, table);
         }
         foreach (var pk in table.PrimaryKeyFields) {
             if (!values.ContainsKey(pk.Name) || values[pk.Name] is null) {
                 throw Fail(
-                    map,
+                    rowNode,
                     $"a row of table '{table.Name}' is missing its primary key column "
                     + $"'{pk.Name}'");
             }
         }
-        return new DataRow(values);
+        return new DataTreeRow(values);
     }
 
+    /// <summary>
+    /// Classifies a scalar node into a data-tree value.
+    /// </summary>
+    /// <remarks>
+    /// YamlDotNet's representation model (the <c>YamlStream</c> we load) leaves
+    /// plain-scalar tags unresolved, so value types are classified here from the
+    /// scalar's style and text, per the YAML spec: quoted scalars are strings;
+    /// plain scalars are tested, in order, for null, boolean, integer, and
+    /// float; anything else (including timestamps) is carried as its raw text.
+    /// The built-in object-model serializer is not used because it would not
+    /// preserve unknown scalars as raw text, nor give the per-field,
+    /// line-numbered errors this reader needs.
+    /// </remarks>
     private static object? ParseScalar(
         YamlNode node,
         string fieldName,
@@ -82,8 +95,6 @@ public static class DataTreeReader {
                 $"field '{fieldName}' of table '{table.Name}' must be a scalar value, "
                 + "not a list or mapping");
         }
-        // YamlDotNet's representation model leaves plain-scalar tags unresolved,
-        // so value types are classified from the scalar's style and text.
         if (scalar.Style is ScalarStyle.SingleQuoted or ScalarStyle.DoubleQuoted) {
             return scalar.Value;
         }
@@ -118,8 +129,8 @@ public static class DataTreeReader {
             out var plain)) {
             return plain;
         }
-        var negative = value.StartsWith("-", StringComparison.Ordinal);
-        var body = negative ? value.Substring(1) : value;
+        var isNegative = value.StartsWith("-", StringComparison.Ordinal);
+        var body = isNegative ? value.Substring(1) : value;
         int? radix = null;
         if (body.StartsWith("0x", StringComparison.Ordinal)) {
             radix = 16;
@@ -133,7 +144,7 @@ public static class DataTreeReader {
         }
         try {
             var magnitude = Convert.ToInt64(body.Substring(2), radix.Value);
-            return negative ? -magnitude : magnitude;
+            return isNegative ? -magnitude : magnitude;
         } catch (FormatException) {
             return null;
         }
@@ -162,19 +173,14 @@ public static class DataTreeReader {
         return value is "y" or "yes" or "true" or "on";
     }
 
-    private static void SortRows(List<DataRow> rows, YbindTable table) {
-        rows.Sort((a, b) => {
-            foreach (var pk in table.PrimaryKeyFields) {
-                var cmp = RowValueComparer.Compare(a[pk.Name], b[pk.Name]);
-                if (cmp != 0) {
-                    return cmp;
-                }
-            }
-            return 0;
-        });
+    private static void SortRows(List<DataTreeRow> rows, YbindTable table) {
+        var pkNames = table.PrimaryKeyFields.Select(f => f.Name).ToList();
+        rows.Sort((a, b) => RowValueComparer.CompareDataTreeRows(a, b, pkNames));
     }
 
-    private static void ValidateUniqueKeys(IReadOnlyList<DataRow> rows, YbindTable table) {
+    private static void ValidateUniqueKeys(
+        IReadOnlyList<DataTreeRow> rows,
+        YbindTable table) {
         for (var i = 1; i < rows.Count; i++) {
             var a = rows[i - 1];
             var b = rows[i];
@@ -186,9 +192,12 @@ public static class DataTreeReader {
                 }
             }
             if (duplicate) {
+                var keys = string.Join(
+                    ", ",
+                    table.PrimaryKeyFields.Select(f => $"{f.Name}: {b[f.Name]}"));
                 throw new YamlbaothException(
-                    $"table '{table.Name}' declares the same primary key more than once "
-                    + "in its data-tree file");
+                    $"table '{table.Name}' declares the same primary key ({keys}) "
+                    + "more than once in its dataset file");
             }
         }
     }
@@ -196,16 +205,16 @@ public static class DataTreeReader {
     // MARK: - node helpers
 
     private static IEnumerable<KeyValuePair<string, YamlNode>> IterateEntries(
-        YamlMappingNode map,
-        ISet<string> known,
+        YamlMappingNode rowNode,
+        ISet<string> knownFieldNames,
         YbindTable table) {
-        foreach (var entry in map.Children) {
+        foreach (var entry in rowNode.Children) {
             var keyNode = entry.Key;
             var valueNode = entry.Value;
             var key = keyNode is YamlScalarNode keyScalar && keyScalar.Value is not null
                 ? keyScalar.Value
                 : throw Fail(keyNode, $"expected a field name in a row of table '{table.Name}'");
-            if (!known.Contains(key)) {
+            if (!knownFieldNames.Contains(key)) {
                 throw Fail(keyNode, $"unknown field '{key}' in a row of table '{table.Name}'");
             }
             yield return new KeyValuePair<string, YamlNode>(key, valueNode);
@@ -213,5 +222,5 @@ public static class DataTreeReader {
     }
 
     private static YamlbaothException Fail(YamlNode node, string message)
-        => new($"data-tree line {node.Start.Line + 1}: {message}");
+        => new($"dataset line {node.Start.Line + 1}: {message}");
 }

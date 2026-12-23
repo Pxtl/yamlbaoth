@@ -33,7 +33,7 @@ public class DataTreeReaderTests {
         => new("main.items", "items", true, true, true, fields);
 
     [Fact]
-    public void ReadTableFile_AllValueTypes_ReadsRows() {
+    public void ReadDatasetFile_AllValueTypes_ReadsRows() {
         using var file = new TempFile(
             "- id: 1\n"
             + "  count: 3.5\n"
@@ -43,10 +43,10 @@ public class DataTreeReaderTests {
         var table = Table(Field("id", true), Field("count"), Field("label"),
             Field("active"), Field("note"));
 
-        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+        var rows = DataTreeReader.ReadDatasetFile(file.Path, table);
 
         rows.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new DataRow(
+            .Which.Should().BeEquivalentTo(new DataTreeRow(
                 new Dictionary<string, object?> {
                     ["id"] = 1L,
                     ["count"] = 3.5,
@@ -57,35 +57,35 @@ public class DataTreeReaderTests {
     }
 
     [Fact]
-    public void ReadTableFile_NumericPrimaryKeys_SortedNumerically() {
+    public void ReadDatasetFile_NumericPrimaryKeys_SortedNumerically() {
         using var file = new TempFile(
             "- id: 10\n"
             + "- id: 2\n"
             + "- id: 1\n");
         var table = Table(Field("id", true));
 
-        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+        var rows = DataTreeReader.ReadDatasetFile(file.Path, table);
 
         rows.Select(r => (long)(r["id"]!)).Should().BeEquivalentTo(
             new long[] { 1, 2, 10 });
     }
 
     [Fact]
-    public void ReadTableFile_StringPrimaryKeys_SortedOrdinal() {
+    public void ReadDatasetFile_StringPrimaryKeys_SortedOrdinal() {
         using var file = new TempFile(
             "- id: \"b\"\n"
             + "- id: \"a\"\n"
             + "- id: \"B\"\n");
         var table = Table(Field("id", true));
 
-        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+        var rows = DataTreeReader.ReadDatasetFile(file.Path, table);
 
         rows.Select(r => (string)(r["id"]!)).Should().BeEquivalentTo(
             new[] { "B", "a", "b" });
     }
 
     [Fact]
-    public void ReadTableFile_CompositePrimaryKey_SortedByAllKeys() {
+    public void ReadDatasetFile_CompositePrimaryKey_SortedByAllKeys() {
         using var file = new TempFile(
             "- a: \"x\"\n"
             + "  b: 2\n"
@@ -95,7 +95,7 @@ public class DataTreeReaderTests {
             + "  b: 0\n");
         var table = Table(Field("a", true), Field("b", true));
 
-        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+        var rows = DataTreeReader.ReadDatasetFile(file.Path, table);
 
         var keys = rows
             .Select(r => ((string)(r["a"]!), (long)(r["b"]!)))
@@ -110,82 +110,82 @@ public class DataTreeReaderTests {
     }
 
     [Fact]
-    public void ReadTableFile_DuplicatePrimaryKey_Throws() {
+    public void ReadDatasetFile_DuplicatePrimaryKey_Throws() {
         using var file = new TempFile(
             "- id: 1\n"
             + "- id: 1\n");
         var table = Table(Field("id", true));
 
-        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(file.Path, table);
 
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*same primary key more than once*");
+            .WithMessage("*same primary key (id: 1) more than once*");
     }
 
     [Fact]
-    public void ReadTableFile_MissingPrimaryKeyValue_Throws() {
+    public void ReadDatasetFile_MissingPrimaryKeyValue_Throws() {
         using var file = new TempFile("- label: \"alpha\"\n");
         var table = Table(Field("id", true), Field("label"));
 
-        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(file.Path, table);
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*missing its primary key*");
     }
 
     [Fact]
-    public void ReadTableFile_UnknownField_Throws() {
+    public void ReadDatasetFile_UnknownField_Throws() {
         using var file = new TempFile("- id: 1\n  bogus: 2\n");
         var table = Table(Field("id", true));
 
-        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(file.Path, table);
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'bogus'*");
     }
 
     [Fact]
-    public void ReadTableFile_IgnoredFields_AreNotReadable() {
+    public void ReadDatasetFile_IgnoredFields_AreNotReadable() {
         using var file = new TempFile("- id: 1\n  label: \"x\"\n");
         var table = Table(Field("id", true), Field("label", doIgnore: true));
 
-        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(file.Path, table);
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'label'*");
     }
 
     [Fact]
-    public void ReadTableFile_NonScalarValue_Throws() {
+    public void ReadDatasetFile_NonScalarValue_Throws() {
         using var file = new TempFile("- id: 1\n  label: [1, 2]\n");
         var table = Table(Field("id", true), Field("label"));
 
-        var action = () => DataTreeReader.ReadTableFile(file.Path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(file.Path, table);
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*scalar*");
     }
 
     [Fact]
-    public void ReadTableFile_EmptyFile_ReturnsNoRows() {
+    public void ReadDatasetFile_EmptyFile_ReturnsNoRows() {
         using var file = new TempFile("");
         var table = Table(Field("id", true));
 
-        var rows = DataTreeReader.ReadTableFile(file.Path, table);
+        var rows = DataTreeReader.ReadDatasetFile(file.Path, table);
 
         rows.Should().BeEmpty();
     }
 
     [Fact]
-    public void ReadTableFile_MissingFile_Throws() {
+    public void ReadDatasetFile_MissingFile_Throws() {
         var table = Table(Field("id", true));
         var path = Path.Combine(
             Path.GetTempPath(),
             $"yamlbaoth-{Guid.NewGuid():N}-missing.yaml");
 
-        var action = () => DataTreeReader.ReadTableFile(path, table);
+        var action = () => DataTreeReader.ReadDatasetFile(path, table);
 
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*no data-tree file*");
+            .WithMessage("*no dataset file*");
     }
 }

@@ -10,9 +10,12 @@ public sealed class SqliteDatabase : IDisposable {
     private readonly SqliteConnection _connection;
     private SqliteTransaction? _transaction;
 
-    public SqliteDatabase(string connectionString) {
-        _connection = new SqliteConnection(connectionString);
-        _connection.Open();
+    /// <summary>
+    /// Wraps an already-opened connection (created by
+    /// <see cref="SqliteConnectionFactory.Connect"/>).
+    /// </summary>
+    internal SqliteDatabase(SqliteConnection connection) {
+        _connection = connection;
     }
 
     /// <summary>
@@ -47,8 +50,8 @@ public sealed class SqliteDatabase : IDisposable {
     }
 
     /// <summary>
-    /// Reads the named columns of a table, ordered by the named primary-key
-    /// columns (ascending, nulls first, matching the data-tree ordering).
+    /// Reads the given table, selecting the provided columns and ordering by
+    /// the PK columns (ascending, nulls first, matching the data-tree ordering).
     /// </summary>
     public IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadTable(
         string tableReference,
@@ -58,10 +61,10 @@ public sealed class SqliteDatabase : IDisposable {
         var orderBy = orderByColumns
             .Select(c => $"{QuoteIdentifier(c)} ASC")
             .ToList();
-        var sql = $"SELECT {string.Join(", ", quotedColumns)} "
-            + $"FROM {QuoteTableReference(tableReference)}";
+        var sql = $"SELECT {string.Join(", ", quotedColumns)}"
+            + $"\nFROM {QuoteTableReference(tableReference)}";
         if (orderBy.Count > 0) {
-            sql += $" ORDER BY {string.Join(", ", orderBy)}";
+            sql += $"\nORDER BY {string.Join(", ", orderBy)}";
         }
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = sql;
@@ -78,18 +81,31 @@ public sealed class SqliteDatabase : IDisposable {
     }
 
     /// <summary>
-    /// Inserts one row.
+    /// Inserts a set of rows with a single statement (bulk insert).
     /// </summary>
-    public void InsertRow(
+    public void BulkInsert(
         string tableReference,
-        IReadOnlyList<ColumnValue> values) {
-        var columns = values.Select(v => QuoteIdentifier(v.Column)).ToList();
-        var parameters = values
-            .Select((v, i) => new SqliteParameter($"@p{i}", v.Value ?? DBNull.Value))
-            .ToList();
-        var sql = $"INSERT INTO {QuoteTableReference(tableReference)} "
-            + $"({string.Join(", ", columns)}) "
-            + $"VALUES ({string.Join(", ", parameters.Select(p => p.ParameterName))})";
+        IReadOnlyList<string> columns,
+        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        if (rows.Count == 0) {
+            return;
+        }
+        var quotedColumns = columns.Select(QuoteIdentifier).ToList();
+        var rowBlocks = new List<string>(rows.Count);
+        var parameters = new List<SqliteParameter>();
+        var paramIndex = 0;
+        foreach (var row in rows) {
+            var placeholders = new List<string>(columns.Count);
+            for (var i = 0; i < columns.Count; i++) {
+                var name = $"@p{paramIndex++}";
+                placeholders.Add(name);
+                parameters.Add(new SqliteParameter(name, row[i] ?? DBNull.Value));
+            }
+            rowBlocks.Add($"({string.Join(", ", placeholders)})");
+        }
+        var sql = $"INSERT INTO {QuoteTableReference(tableReference)}"
+            + $" ({string.Join(", ", quotedColumns)})"
+            + $"\nVALUES\n{string.Join(",\n", rowBlocks)}";
         Execute(sql, parameters);
     }
 
@@ -114,26 +130,37 @@ public sealed class SqliteDatabase : IDisposable {
             .ToList();
         parameters.AddRange(primaryKeys
             .Select((v, i) => new SqliteParameter($"@k{i}", v.Value ?? DBNull.Value)));
-        var sql = $"UPDATE {QuoteTableReference(tableReference)} "
-            + $"SET {string.Join(", ", sets)} "
-            + $"WHERE {string.Join(" AND ", where)}";
+        var sql = $"UPDATE {QuoteTableReference(tableReference)}"
+            + $"\nSET {string.Join(", ", sets)}"
+            + $"\nWHERE {string.Join(" AND ", where)}";
         Execute(sql, parameters);
     }
 
     /// <summary>
-    /// Deletes the row identified by the primary key.
+    /// Deletes a set of rows (by primary key) with a single statement (bulk
+    /// delete).
     /// </summary>
-    public void DeleteRow(
+    public void BulkDelete(
         string tableReference,
-        IReadOnlyList<ColumnValue> primaryKeys) {
-        var where = primaryKeys
-            .Select((v, i) => $"{QuoteIdentifier(v.Column)} = @p{i}")
-            .ToList();
-        var parameters = primaryKeys
-            .Select((v, i) => new SqliteParameter($"@p{i}", v.Value ?? DBNull.Value))
-            .ToList();
-        var sql = $"DELETE FROM {QuoteTableReference(tableReference)} "
-            + $"WHERE {string.Join(" AND ", where)}";
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        if (rows.Count == 0) {
+            return;
+        }
+        var orParts = new List<string>(rows.Count);
+        var parameters = new List<SqliteParameter>();
+        var paramIndex = 0;
+        foreach (var row in rows) {
+            var conds = new List<string>(primaryKeys.Count);
+            for (var i = 0; i < primaryKeys.Count; i++) {
+                var name = $"@p{paramIndex++}";
+                conds.Add($"{QuoteIdentifier(primaryKeys[i])} = {name}");
+                parameters.Add(new SqliteParameter(name, row[i] ?? DBNull.Value));
+            }
+            orParts.Add($"({string.Join(" AND ", conds)})");
+        }
+        var sql = $"DELETE FROM {QuoteTableReference(tableReference)}"
+            + $"\nWHERE {string.Join("\nOR ", orParts)}";
         Execute(sql, parameters);
     }
 

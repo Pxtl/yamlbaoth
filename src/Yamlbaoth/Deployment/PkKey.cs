@@ -1,3 +1,4 @@
+using PxtlCa.Collections;
 using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
@@ -6,19 +7,21 @@ namespace Yamlbaoth.Deployment;
 
 /// <summary>
 /// A primary-key value used to match rows between the data tree and the
-/// database.
+/// database. Backed by a <see cref="StructList{T}"/> for value semantics and
+/// equality; values are compared with the data-tree value rules (see
+/// <see cref="RowValueComparer.ValuesEqual"/>).
 /// </summary>
 public readonly struct PkKey : IEquatable<PkKey> {
-    private readonly object?[] _values;
+    private readonly StructList<object?> _values;
 
     public PkKey(IEnumerable<object?> values) {
-        _values = values.ToArray();
+        _values = new StructList<object?>(values);
     }
 
     /// <summary>
     /// The key for a data-tree row, in the table's primary-key field order.
     /// </summary>
-    public static PkKey FromDataRow(DataRow row, YbindTable table) {
+    public static PkKey FromDataTreeRow(DataTreeRow row, YbindTable table) {
         var values = table.PrimaryKeyFields.Select(f => row[f.Name]).ToList();
         return new PkKey(values);
     }
@@ -34,10 +37,10 @@ public readonly struct PkKey : IEquatable<PkKey> {
     }
 
     public bool Equals(PkKey other) {
-        if (_values.Length != other._values.Length) {
+        if (_values.Count != other._values.Count) {
             return false;
         }
-        for (var i = 0; i < _values.Length; i++) {
+        for (var i = 0; i < _values.Count; i++) {
             if (!RowValueComparer.ValuesEqual(_values[i], other._values[i])) {
                 return false;
             }
@@ -45,7 +48,8 @@ public readonly struct PkKey : IEquatable<PkKey> {
         return true;
     }
 
-    public override bool Equals(object? obj) => obj is PkKey other && Equals(other);
+    public override bool Equals(object? obj)
+        => obj is PkKey other && Equals(other);
 
     public override int GetHashCode() {
         unchecked {
@@ -72,16 +76,27 @@ public readonly struct PkKey : IEquatable<PkKey> {
         => string.Join(", ", _values.Select(v => v?.ToString() ?? "null"));
 
     private static int ValueHash(object? value) {
-        if (value is null) {
-            return 0;
+        switch (value) {
+            case null:
+                return 0;
+            case long l:
+                return (int)(l ^ (l >> 32));
+            case double d:
+                return d.GetHashCode();
+            case bool b:
+                return b ? 1 : 2;
+            case string s:
+                return s.GetHashCode();
+            case byte[] bytes:
+                unchecked {
+                    var h = 17;
+                    foreach (var byteValue in bytes) {
+                        h = h * 31 + byteValue;
+                    }
+                    return h;
+                }
+            default:
+                return value.GetHashCode();
         }
-        if (value is byte[] bytes) {
-            var hash = 17;
-            foreach (var b in bytes) {
-                hash = hash * 31 + b;
-            }
-            return hash;
-        }
-        return value.GetHashCode();
     }
 }
