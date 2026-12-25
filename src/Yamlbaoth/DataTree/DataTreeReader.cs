@@ -173,7 +173,11 @@ public static class DataTreeReader {
         return value is "y" or "yes" or "true" or "on";
     }
 
-    private static void SortRows(List<DataTreeRow> rows, YbindTable table) {
+    /// <summary>
+    /// Sorts <paramref name="rows"/> in place by the table's primary key
+    /// columns, ascending.
+    /// </summary>
+    public static void SortRows(List<DataTreeRow> rows, YbindTable table) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name).ToList();
         rows.Sort((a, b) => RowValueComparer.CompareDataTreeRows(a, b, pkNames));
     }
