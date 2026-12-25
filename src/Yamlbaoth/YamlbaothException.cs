@@ -8,4 +8,8 @@ public class YamlbaothException : Exception {
     public YamlbaothException(string message)
         : base(message) {
     }
+
+    public YamlbaothException(string message, Exception inner)
+        : base(message, inner) {
+    }
 }
