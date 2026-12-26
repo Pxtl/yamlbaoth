@@ -1,7 +1,6 @@
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
-using YamlDotNet.Serialization.ObjectFactories;
 
 namespace Yamlbaoth.YbindModel;
 
@@ -13,7 +12,8 @@ namespace Yamlbaoth.YbindModel;
 /// <see cref="Ybind"/> model directly, with the
 /// <see cref="HyphenatedNamingConvention"/> mapping kebab-case YAML keys to
 /// the model's PascalCase properties. The parser is strict about unknown
-/// members and validates the parsed model.
+/// members, infers primary keys where none are declared, and validates the
+/// parsed model.
 /// </remarks>
 public static partial class YbindParser {
     /// <summary>
@@ -42,8 +42,9 @@ public static partial class YbindParser {
             if (ybind is null) {
                 throw new YamlbaothException("empty ybind file");
             }
-            Validate(ybind);
-            return ybind;
+            var resolved = InferPrimaryKeys(ybind);
+            Validate(resolved);
+            return resolved;
         } catch (YamlException ex) {
             throw WrapYamlException(ex);
         }
@@ -62,6 +63,67 @@ public static partial class YbindParser {
         }
         return new YamlbaothException(
             $"unable to parse ybind file: {ex.Message}", ex);
+    }
+
+    /// <summary>
+    /// Infers primary keys for tables that don't declare one explicitly.
+    /// </summary>
+    /// <remarks>
+    /// A coarse approximation of Entity Framework's key-discovery convention:
+    /// prefer a column named "id" (case-insensitive), then the first column
+    /// ending in "id" (case-insensitive), then the first column in declared
+    /// order.
+    /// </remarks>
+    private static Ybind InferPrimaryKeys(Ybind ybind) {
+        var layers = ybind.Layers
+            .Select(layer => layer with {
+                Tables = layer.Tables
+                    .Select(InferTablePrimaryKey)
+                    .ToList(),
+            })
+            .ToList();
+        return ybind with { Layers = layers };
+    }
+
+    private static YbindTable InferTablePrimaryKey(YbindTable table) {
+        if (table.Fields.Any(f => f.IsPrimary == true)) {
+            return table;
+        }
+        var inferred = InferPrimaryKeyField(table.Fields);
+        if (inferred is null) {
+            return table;
+        }
+        var fields = table.Fields
+            .Select(f => f.Name == inferred.Name
+                ? f with { IsPrimary = true }
+                : f)
+            .ToList();
+        return table with { Fields = fields };
+    }
+
+    private static YbindField? InferPrimaryKeyField(
+        IList<YbindField> fields) {
+        if (fields.Count == 0) {
+            return null;
+        }
+        // Prefer a column named "id" (case-insensitive).
+        var exact = fields.FirstOrDefault(f =>
+            string.Equals(f.Column, "id", StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) {
+            return exact;
+        }
+        // Then the first column ending in "id" (case-insensitive).
+        var suffix = fields.FirstOrDefault(f =>
+            f.Column.Length >= 2
+            && string.Equals(
+                f.Column.Substring(f.Column.Length - 2),
+                "id",
+                StringComparison.OrdinalIgnoreCase));
+        if (suffix is not null) {
+            return suffix;
+        }
+        // Then the first column in declared order.
+        return fields[0];
     }
 
     private static void Validate(Ybind ybind) {
@@ -99,7 +161,11 @@ public static partial class YbindParser {
         if (layer.Name is null) {
             throw new YamlbaothException("missing 'name' in a layer");
         }
-        var tableNames = new HashSet<string>(StringComparer.Ordinal);
+        if (!layer.Tables.Select(t => t.Name).IsUnique(
+                StringComparer.Ordinal)) {
+            throw new YamlbaothException(
+                "a table name is declared more than once");
+        }
         foreach (var table in layer.Tables) {
             if (table.Table is null) {
                 throw new YamlbaothException("missing 'table' in a table");
@@ -112,33 +178,28 @@ public static partial class YbindParser {
             if (table.Name is null) {
                 throw new YamlbaothException("missing 'name' in a table");
             }
-            if (!tableNames.Add(table.Name)) {
+            if (!table.Fields
+                .Select(f => f.Column).IsUnique(StringComparer.Ordinal)) {
                 throw new YamlbaothException(
-                    $"table name '{table.Name}' is declared more than " +
+                    $"table '{table.Name}' declares a column more than " +
                     "once");
             }
-            var columns = new HashSet<string>(StringComparer.Ordinal);
-            var fieldNames = new HashSet<string>(StringComparer.Ordinal);
+            if (!table.Fields
+                .Select(f => f.Name).IsUnique(StringComparer.Ordinal)) {
+                throw new YamlbaothException(
+                    $"table '{table.Name}' declares a field name more than " +
+                    "once");
+            }
             foreach (var field in table.Fields) {
                 if (field.Column is null) {
                     throw new YamlbaothException(
                         "missing 'column' in a field");
                 }
-                if (!columns.Add(field.Column)) {
-                    throw new YamlbaothException(
-                        $"column '{field.Column}' is declared more than " +
-                        "once");
-                }
                 if (field.Name is null) {
                     throw new YamlbaothException(
                         "missing 'name' in a field");
                 }
-                if (!fieldNames.Add(field.Name)) {
-                    throw new YamlbaothException(
-                        $"field name '{field.Name}' is used more than " +
-                        "once");
-                }
-                if (field.IsPrimary && field.DoIgnore) {
+                if (field.IsPrimary == true && field.DoIgnore) {
                     throw new YamlbaothException(
                         $"field '{field.Name}' cannot be both is-primary " +
                         "and do-ignore");
@@ -152,10 +213,21 @@ public static partial class YbindParser {
     }
 }
 
+/// <summary>
+/// A custom object factory for the YamlDotNet deserializer.
+/// </summary>
+/// <remarks>
+/// YamlDotNet's default object factory uses <see cref="Activator"/> to create
+/// instances, which requires a parameterless constructor. The
+/// <see cref="Ybind"/> model uses records, which don't have a parameterless
+/// constructor (they have a single positional constructor). So this factory
+/// invokes the record's positional constructor, matching parameters by name
+/// and filling in default values where appropriate.
+/// </remarks>
 internal static class YbindObjectFactory {
     public static object Create(Type type) {
-        if (type.IsGenericType &&
-            type.GetGenericTypeDefinition() == typeof(IList<>)) {
+        if (type.IsGenericType
+            && type.GetGenericTypeDefinition() == typeof(IList<>)) {
             var element = type.GetGenericArguments()[0];
             var listType = typeof(List<>).MakeGenericType(element);
             return Activator.CreateInstance(listType)!;
@@ -165,11 +237,19 @@ internal static class YbindObjectFactory {
         var args = new object?[parameters.Length];
         for (var i = 0; i < parameters.Length; i++) {
             var p = parameters[i];
-            args[i] = p.HasDefaultValue
-                ? p.DefaultValue
-                : (p.ParameterType.IsValueType
-                    ? Activator.CreateInstance(p.ParameterType)
-                    : null);
+            if (p.ParameterType.IsGenericType
+                && p.ParameterType.GetGenericTypeDefinition()
+                    == typeof(IList<>)) {
+                var element = p.ParameterType.GetGenericArguments()[0];
+                var listType = typeof(List<>).MakeGenericType(element);
+                args[i] = Activator.CreateInstance(listType)!;
+            } else {
+                args[i] = p.HasDefaultValue
+                    ? p.DefaultValue
+                    : (p.ParameterType.IsValueType
+                        ? Activator.CreateInstance(p.ParameterType)
+                        : null);
+            }
         }
         return ctor.Invoke(args)!;
     }

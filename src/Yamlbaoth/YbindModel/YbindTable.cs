@@ -30,5 +30,5 @@ public sealed record class YbindTable(
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<YbindField> PrimaryKeyFields
-        => Fields.Where(f => f.IsPrimary).ToList();
+        => Fields.Where(f => f.IsPrimary == true).ToList();
 }

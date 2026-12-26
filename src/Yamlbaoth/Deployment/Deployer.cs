@@ -116,7 +116,7 @@ public static class Deployer {
             }
             foreach (var (ybdsRow, dbRow) in toUpdate) {
                 var changed = fields
-                    .Where(f => !f.IsPrimary)
+                    .Where(f => f.IsPrimary != true)
                     .Where(f => !RowValueComparer.ValuesEqual(
                         ybdsRow[f.Name],
                         dbRow[f.Column]))

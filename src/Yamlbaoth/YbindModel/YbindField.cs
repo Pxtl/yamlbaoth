@@ -8,8 +8,9 @@ namespace Yamlbaoth.YbindModel;
 /// </param>
 /// <param name="Column">The actual database column name.</param>
 /// <param name="IsPrimary">
-/// Whether this column is part of the table's primary key (explicitly declared,
-/// or inferred from a lone first column ending in "id").
+/// Whether this column is part of the table's primary key. True when
+/// explicitly declared or inferred; false when explicitly declared non-primary;
+/// null when neither declared nor inferred.
 /// </param>
 /// <param name="DoIgnore">
 /// When true, this field is entirely excluded from deploy and export.
@@ -17,6 +18,6 @@ namespace Yamlbaoth.YbindModel;
 public sealed record class YbindField(
     string Name,
     string Column,
-    bool IsPrimary,
+    bool? IsPrimary,
     bool DoIgnore) {
 }

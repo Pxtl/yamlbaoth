@@ -46,7 +46,7 @@ public class YbindParserTests {
         table.Fields[0].Should()
             .Be(new YbindField("id", "id", true, false));
         table.Fields[1].Should()
-            .Be(new YbindField("name", "name", false, false));
+            .Be(new YbindField("name", "name", null, false));
         table.PrimaryKeyFields.Should().BeEquivalentTo(new[] { table.Fields[0] });
 
         file.Database.Should().Be(new YbindDatabase(
@@ -90,7 +90,7 @@ public class YbindParserTests {
         table.Fields[0].Should()
             .Be(new YbindField("id", "item_id", true, false));
         table.Fields[1].Should()
-            .Be(new YbindField("label", "label", false, false));
+            .Be(new YbindField("label", "label", null, false));
         table.PrimaryKeyFields.Should().BeEquivalentTo(new[] { table.Fields[0] });
     }
 
@@ -208,7 +208,7 @@ public class YbindParserTests {
             + "            column: id\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*'id' is declared more than once*");
+            .WithMessage("*declares a column more than once*");
     }
 
     [Fact]
@@ -220,7 +220,45 @@ public class YbindParserTests {
             + "            column: label\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*'id' is used more than once*");
+            .WithMessage("*declares a field name more than once*");
+    }
+
+    [Fact]
+    public void ParseText_InferPrimaryKey_IdColumn() {
+        var yaml = Valid.Replace(
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
+            + "          - name: name\n"
+            + "            column: name\n",
+            "          - name: id\n"
+            + "            column: id\n"
+            + "          - name: name\n"
+            + "            column: name\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.PrimaryKeyFields.Should().HaveCount(1);
+        table.PrimaryKeyFields[0].Name.Should().Be("id");
+        table.PrimaryKeyFields[0].IsPrimary.Should().Be(true);
+    }
+
+    [Fact]
+    public void ParseText_InferPrimaryKey_FirstColumn() {
+        var yaml = Valid.Replace(
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
+            + "          - name: name\n"
+            + "            column: name\n",
+            "          - name: label\n"
+            + "            column: label\n"
+            + "          - name: other\n"
+            + "            column: other\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.PrimaryKeyFields.Should().HaveCount(1);
+        table.PrimaryKeyFields[0].Name.Should().Be("label");
+        table.PrimaryKeyFields[0].IsPrimary.Should().Be(true);
     }
 
     [Fact]
@@ -247,15 +285,15 @@ public class YbindParserTests {
     }
 
     [Fact]
-    public void ParseText_NoPrimaryKey_Throws() {
+    public void ParseText_TableWithNoFields_Throws() {
         var yaml = Valid.Replace(
-            "          - name: id\n"
+            "        fields:\n"
+            + "          - name: id\n"
             + "            column: id\n"
             + "            is-primary: true\n"
             + "          - name: name\n"
             + "            column: name\n",
-            "          - name: label\n"
-            + "            column: label\n");
+            "        fields: []\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*no primary key*");
