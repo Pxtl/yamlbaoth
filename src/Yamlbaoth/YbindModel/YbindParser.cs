@@ -1,0 +1,217 @@
+using YamlDotNet.Core;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
+
+namespace Yamlbaoth.YbindModel;
+
+/// <summary>
+/// Parses ybind files into <see cref="Ybind"/> objects.
+/// </summary>
+/// <remarks>
+/// This uses the <see cref="Deserializer"/> API to deserialize the
+/// <see cref="Ybind"/> model directly, with the
+/// <see cref="HyphenatedNamingConvention"/> mapping kebab-case YAML keys to
+/// the model's PascalCase properties. The parser is strict about unknown
+/// members, infers primary keys where none are declared, and validates the
+/// parsed model.
+/// </remarks>
+public static partial class YbindParser {
+    /// <summary>
+    /// Parses the ybind file at <paramref name="path"/>.
+    /// </summary>
+    /// <param name="path">The path to the ybind file.</param>
+    /// <returns>The parsed <see cref="Ybind"/> object.</returns>
+    public static Ybind ParseFile(string path) {
+        var text = File.ReadAllText(path);
+        return ParseText(text);
+    }
+
+    /// <summary>
+    /// Parses the ybind file content from <paramref name="yaml"/>.
+    /// </summary>
+    /// <param name="yaml">The ybind file content.</param>
+    /// <returns>The parsed <see cref="Ybind"/> object.</returns>
+    public static Ybind ParseText(string yaml) {
+        try {
+            var deserializer = new DeserializerBuilder()
+                .WithNamingConvention(HyphenatedNamingConvention.Instance)
+                .Build();
+
+            var ybind = deserializer.Deserialize<Ybind>(new StringReader(yaml));
+            if (ybind is null) {
+                throw new YamlbaothException("empty ybind file");
+            }
+            var resolved = InferPrimaryKeys(ybind);
+            Validate(resolved);
+            return resolved;
+        } catch (YamlException ex) {
+            throw WrapYamlException(ex);
+        }
+    }
+
+    private static Exception WrapYamlException(YamlException ex) {
+        // YamlDotNet reports unknown members as:
+        //   "Property 'X' not found on type 'Y'"
+        if (ex.Message.StartsWith("Property '", StringComparison.Ordinal)) {
+            var rest = ex.Message.Substring("Property '".Length);
+            var end = rest.IndexOf('\'');
+            if (end > 0) {
+                var name = rest.Substring(0, end);
+                return new YamlbaothException($"unknown member '{name}'");
+            }
+        }
+        return new YamlbaothException(
+            $"unable to parse ybind file: {ex.Message}", ex);
+    }
+
+    /// <summary>
+    /// Infers primary keys for tables that don't declare one explicitly.
+    /// </summary>
+    /// <remarks>
+    /// A coarse approximation of Entity Framework's key-discovery convention:
+    /// prefer a column named "id" (case-insensitive), then the first column
+    /// ending in "id" (case-insensitive), then the first column in declared
+    /// order.
+    /// </remarks>
+    private static Ybind InferPrimaryKeys(Ybind ybind) {
+        var layers = ybind.Layers
+            .Select(layer => layer with {
+                Tables = layer.Tables
+                    .Select(InferTablePrimaryKey)
+                    .ToList(),
+            })
+            .ToList();
+        return ybind with { Layers = layers };
+    }
+
+    private static YbindTable InferTablePrimaryKey(YbindTable table) {
+        if (table.Fields.Any(f => f.IsPrimary == true)) {
+            return table;
+        }
+        var inferred = InferPrimaryKeyField(table.Fields);
+        if (inferred is null) {
+            return table;
+        }
+        var fields = table.Fields
+            .Select(f => f.Name == inferred.Name
+                ? f with { IsPrimary = true }
+                : f)
+            .ToList();
+        return table with { Fields = fields };
+    }
+
+    private static YbindField? InferPrimaryKeyField(
+        IList<YbindField> fields) {
+        if (fields.Count == 0) {
+            return null;
+        }
+        // Prefer a column named "id" (case-insensitive).
+        var exact = fields.FirstOrDefault(f =>
+            string.Equals(f.Column, "id", StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) {
+            return exact;
+        }
+        // Then the first column ending in "id" (case-insensitive).
+        var suffix = fields.FirstOrDefault(f =>
+            f.Column.Length >= 2
+            && string.Equals(
+                f.Column.Substring(f.Column.Length - 2),
+                "id",
+                StringComparison.OrdinalIgnoreCase));
+        if (suffix is not null) {
+            return suffix;
+        }
+        // Then the first column in declared order.
+        return fields[0];
+    }
+
+    private static void Validate(Ybind ybind) {
+        if (ybind.YamlbaothVersion is null) {
+            throw new YamlbaothException("missing 'yamlbaoth-version'");
+        }
+        if (!System.Version.TryParse(ybind.YamlbaothVersion, out _)) {
+            throw new YamlbaothException(
+                $"invalid yamlbaoth version '{ybind.YamlbaothVersion}'");
+        }
+        if (ybind.Database is null) {
+            throw new YamlbaothException("missing 'database' section");
+        }
+        if (ybind.Database.Provider is null) {
+            throw new YamlbaothException("missing 'provider'");
+        } else if (ybind.Database.Provider != "sqlite") {
+            throw new YamlbaothException(
+                $"unknown provider '{ybind.Database.Provider}'");
+        }
+        if (ybind.Database.Strategy is null) {
+            throw new YamlbaothException("missing 'strategy'");
+        } else if (ybind.Database.Strategy != "InMemoryMerge") {
+            throw new YamlbaothException(
+                $"unknown strategy '{ybind.Database.Strategy}'");
+        }
+        if (ybind.Database.ConnectionString is null) {
+            throw new YamlbaothException("missing 'connection-string'");
+        }
+        if (ybind.Layers.Count == 0) {
+            throw new YamlbaothException(
+                "the ybind file must declare at least one layer");
+        }
+        if (ybind.Layers.Count > 1) {
+            throw new YamlbaothException(
+                "the ybind file declares multiple layers");
+        }
+        var layer = ybind.Layers[0];
+        if (layer.Name is null) {
+            throw new YamlbaothException("missing 'name' in a layer");
+        }
+        if (!layer.Tables.Select(t => t.Name).IsUnique(
+                StringComparer.Ordinal)) {
+            throw new YamlbaothException(
+                "a table name is declared more than once");
+        }
+        foreach (var table in layer.Tables) {
+            if (table.Table is null) {
+                throw new YamlbaothException("missing 'table' in a table");
+            }
+            if (table.Table.IndexOf('.') < 0) {
+                throw new YamlbaothException(
+                    $"table '{table.Table}' must be in 'schema.tablename' " +
+                    "form");
+            }
+            if (table.Name is null) {
+                throw new YamlbaothException("missing 'name' in a table");
+            }
+            if (!table.Fields
+                .Select(f => f.Column).IsUnique(StringComparer.Ordinal)) {
+                throw new YamlbaothException(
+                    $"table '{table.Name}' declares a column more than " +
+                    "once");
+            }
+            if (!table.Fields
+                .Select(f => f.Name).IsUnique(StringComparer.Ordinal)) {
+                throw new YamlbaothException(
+                    $"table '{table.Name}' declares a field name more than " +
+                    "once");
+            }
+            foreach (var field in table.Fields) {
+                if (field.Column is null) {
+                    throw new YamlbaothException(
+                        "missing 'column' in a field");
+                }
+                if (field.Name is null) {
+                    throw new YamlbaothException(
+                        "missing 'name' in a field");
+                }
+                if (field.IsPrimary == true && field.DoIgnore) {
+                    throw new YamlbaothException(
+                        $"field '{field.Name}' cannot be both is-primary " +
+                        "and do-ignore");
+                }
+            }
+            if (table.PrimaryKeyFields.Count == 0) {
+                throw new YamlbaothException(
+                    $"table '{table.Name}' has no primary key");
+            }
+        }
+    }
+}
+
