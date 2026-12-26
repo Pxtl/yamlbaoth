@@ -16,7 +16,8 @@ public static class Exporter {
     /// <param name="ybind">The resolved ybind to export.</param>
     public static void Export(
         Ybind ybind) {
-        using var db = SqliteConnectionFactory.Instance.Connect(ybind.ConnectionString);
+        using var db = SqliteConnectionFactory.Instance.Connect(
+            ybind.Database.ConnectionString);
         foreach (var table in ybind.Layers[0].Tables) {
             if (!db.TableExists(table.Table)) {
                 throw new YamlbaothException(

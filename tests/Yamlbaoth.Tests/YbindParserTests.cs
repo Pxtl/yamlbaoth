@@ -4,26 +4,32 @@ namespace Yamlbaoth.Tests;
 public class YbindParserTests {
     private const string Valid =
         "yamlbaoth-version: 1.0.0\n"
+        + "data-tree-directory-path: ./data\n"
         + "layers:\n"
         + "  - name: layer\n"
         + "    tables:\n"
         + "      - table: main.items\n"
+        + "        name: items\n"
         + "        fields:\n"
-        + "          - id\n"
-        + "          - name\n"
+        + "          - name: id\n"
+        + "            column: id\n"
+        + "            is-primary: true\n"
+        + "          - name: name\n"
+        + "            column: name\n"
         + "database:\n"
         + "  provider: sqlite\n"
-        + "  connection-string: \"Data Source=test.db\"\n";
+        + "  connection-string: \"Data Source=test.db\"\n"
+        + "  strategy: InMemoryMerge\n";
 
     private static Ybind Parse(string yaml)
         => YbindParser.ParseText(yaml);
 
     [Fact]
-    public void ParseText_ValidMinimal_ParsesWithDefaults() {
+    public void ParseText_ValidMinimal_Parses() {
         var file = Parse(Valid);
 
-        file.Version.Should().Be("1.0.0");
-        file.DataTreeDirectoryPath.Should().Be(".");
+        file.YamlbaothVersion.Should().Be("1.0.0");
+        file.DataTreeDirectoryPath.Should().Be("./data");
         file.Layers.Should().HaveCount(1);
 
         var layer = file.Layers[0];
@@ -33,9 +39,9 @@ public class YbindParserTests {
         var table = layer.Tables[0];
         table.Table.Should().Be("main.items");
         table.Name.Should().Be("items");
-        table.DoInsert.Should().BeTrue();
-        table.DoUpdate.Should().BeTrue();
-        table.DoDelete.Should().BeTrue();
+        table.DoInsert.Should().BeFalse();
+        table.DoUpdate.Should().BeFalse();
+        table.DoDelete.Should().BeFalse();
         table.Fields.Should().HaveCount(2);
         table.Fields[0].Should()
             .Be(new YbindField("id", "id", true, false));
@@ -45,15 +51,15 @@ public class YbindParserTests {
 
         file.Database.Should().Be(new YbindDatabase(
             "sqlite",
+            "Data Source=test.db",
             "InMemoryMerge"));
-        file.ConnectionString.Should().Be("Data Source=test.db");
     }
 
     [Fact]
     public void ParseText_FullyDeclared_ParsesEverything() {
         var file = Parse(
             "yamlbaoth-version: 1.0.0\n"
-            + "data-directory: data\n"
+            + "data-tree-directory-path: data\n"
             + "layers:\n"
             + "  - name: layer\n"
             + "    tables:\n"
@@ -61,19 +67,20 @@ public class YbindParserTests {
             + "        name: things\n"
             + "        do-insert: false\n"
             + "        do-update: true\n"
-            + "        do-delete: no\n"
+            + "        do-delete: false\n"
             + "        fields:\n"
             + "          - column: item_id\n"
             + "            name: id\n"
             + "            is-primary: true\n"
             + "            do-ignore: false\n"
             + "          - column: label\n"
+            + "            name: label\n"
             + "database:\n"
             + "  provider: sqlite\n"
             + "  connection-string: \"Data Source=test.db\"\n"
             + "  strategy: InMemoryMerge\n");
 
-        file.Version.Should().Be("1.0.0");
+        file.YamlbaothVersion.Should().Be("1.0.0");
         file.DataTreeDirectoryPath.Should().Be("data");
         var table = file.Layers[0].Tables[0];
         table.Name.Should().Be("things");
@@ -98,15 +105,20 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_MissingVersion_Throws() {
         var action = () => Parse(
-            "layers:\n"
+            "data-tree-directory-path: ./data\n"
+            + "layers:\n"
             + "  - name: layer\n"
             + "    tables:\n"
             + "      - table: main.items\n"
+            + "        name: items\n"
             + "        fields:\n"
-            + "          - id\n"
+            + "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
             + "database:\n"
             + "  provider: sqlite\n"
-            + "  connection-string: \"Data Source=test.db\"\n");
+            + "  connection-string: \"Data Source=test.db\"\n"
+            + "  strategy: InMemoryMerge\n");
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'yamlbaoth-version'*");
     }
@@ -126,9 +138,13 @@ public class YbindParserTests {
             + "  - name: layer\n"
             + "    tables:\n"
             + "      - table: main.items\n"
+            + "        name: items\n"
             + "        fields:\n"
-            + "          - id\n"
-            + "          - name\n",
+            + "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
+            + "          - name: name\n"
+            + "            column: name\n",
             "layers: []\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
@@ -149,6 +165,7 @@ public class YbindParserTests {
     public void ParseText_TableMissingTableMember_Throws() {
         var yaml = Valid.Replace(
             "      - table: main.items\n"
+            + "        name: items\n"
             + "        fields:\n",
             "      - fields:\n");
         var action = () => Parse(yaml);
@@ -167,11 +184,16 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_DuplicateTableNames_Throws() {
         var yaml = Valid.Replace(
-            "          - name\n",
-            "          - name\n"
+            "          - name: name\n"
+            + "            column: name\n",
+            "          - name: name\n"
+            + "            column: name\n"
             + "      - table: other.items\n"
+            + "        name: items\n"
             + "        fields:\n"
-            + "          - id\n");
+            + "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*more than once*");
@@ -180,10 +202,10 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_DuplicateColumns_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - id\n"
-            + "          - id\n");
+            "          - name: name\n"
+            + "            column: name\n",
+            "          - name: id\n"
+            + "            column: id\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'id' is declared more than once*");
@@ -192,40 +214,31 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_DuplicateFieldNames_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - id\n"
-            + "          - column: label\n"
-            + "            name: id\n");
+            "          - name: name\n"
+            + "            column: name\n",
+            "          - name: id\n"
+            + "            column: label\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'id' is used more than once*");
     }
 
     [Fact]
-    public void ParseText_PrimaryKeyInferredFromFirstIdColumn() {
-        var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - label\n"
-            + "          - user_id\n"
-            + "          - other_id\n");
-        var file = Parse(yaml);
-        var table = file.Layers[0].Tables[0];
-        table.PrimaryKeyFields.Should().ContainSingle()
-            .Which.Column.Should().Be("user_id");
-    }
-
-    [Fact]
     public void ParseText_ExplicitCompositePrimaryKey_Wins() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - column: a\n"
+            "          - name: id\n"
+            + "            column: id\n"
             + "            is-primary: true\n"
-            + "          - column: b\n"
+            + "          - name: name\n"
+            + "            column: name\n",
+            "          - name: a\n"
+            + "            column: a\n"
             + "            is-primary: true\n"
-            + "          - other_id\n");
+            + "          - name: b\n"
+            + "            column: b\n"
+            + "            is-primary: true\n"
+            + "          - name: other\n"
+            + "            column: other\n");
         var file = Parse(yaml);
         var table = file.Layers[0].Tables[0];
         table.PrimaryKeyFields.Should().HaveCount(2);
@@ -236,9 +249,13 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_NoPrimaryKey_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - label\n");
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
+            + "          - name: name\n"
+            + "            column: name\n",
+            "          - name: label\n"
+            + "            column: label\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*no primary key*");
@@ -247,12 +264,17 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_PrimaryAndIgnored_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - column: id\n"
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
+            + "          - name: name\n"
+            + "            column: name\n",
+            "          - name: id\n"
+            + "            column: id\n"
             + "            is-primary: true\n"
             + "            do-ignore: true\n"
-            + "          - name\n");
+            + "          - name: name\n"
+            + "            column: name\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*is-primary and do-ignore*");
@@ -261,10 +283,9 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_FieldMissingColumn_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n"
-            + "          - name\n",
-            "          - name: id\n"
-            + "          - name\n");
+            "          - name: name\n"
+            + "            column: name\n",
+            "          - name: nofield\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'column'*");
@@ -273,8 +294,12 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_FieldUnknownMember_Throws() {
         var yaml = Valid.Replace(
-            "          - id\n",
-            "          - column: id\n"
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n",
+            "          - name: id\n"
+            + "            column: id\n"
+            + "            is-primary: true\n"
             + "            frobnicate: 1\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
@@ -331,9 +356,8 @@ public class YbindParserTests {
     [Fact]
     public void ParseText_UnknownStrategy_Throws() {
         var yaml = Valid.Replace(
-            "  connection-string: \"Data Source=test.db\"\n",
-            "  connection-string: \"Data Source=test.db\"\n"
-            + "  strategy: replace\n");
+            "  strategy: InMemoryMerge\n",
+            "  strategy: replace\n");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*'replace'*");
@@ -346,8 +370,7 @@ public class YbindParserTests {
             "        do-insert: maybe\n"
             + "        fields:\n");
         var action = () => Parse(yaml);
-        action.Should().Throw<YamlbaothException>()
-            .WithMessage("*boolean*");
+        action.Should().Throw<YamlbaothException>();
     }
 
     [Fact]

@@ -5,23 +5,18 @@ namespace Yamlbaoth.YbindModel;
 /// <summary>
 /// The parsed and resolved ybind file: the definition of a yamlbaoth project.
 /// </summary>
-/// <param name="Version">The declared yamlbaoth-version (semver).</param>
+/// <param name="YamlbaothVersion">The declared yamlbaoth-version (semver).</param>
 /// <param name="DataTreeDirectoryPath">
 /// The data-tree root directory. Relative when parsed from a ybind file; an
 /// absolute path once <see cref="Build"/> has resolved it against the ybind
 /// file's directory.
 /// </param>
-/// <param name="ConnectionString">
-/// The database connection string. The raw value when parsed; the resolved
-/// value (relative data source made absolute) once built.
-/// </param>
 /// <param name="Layers">The declared layers (exactly one for now).</param>
 /// <param name="Database">The database section.</param>
 public sealed record class Ybind(
-    string Version,
+    string YamlbaothVersion,
     string DataTreeDirectoryPath,
-    string ConnectionString,
-    IReadOnlyList<YbindLayer> Layers,
+    IList<YbindLayer> Layers,
     YbindDatabase Database) {
     /// <summary>
     /// Loads the ybind file at <paramref name="path"/> and resolves its
@@ -41,13 +36,16 @@ public sealed record class Ybind(
         var ybindDirectory =
             Path.GetDirectoryName(Path.GetFullPath(path)) ?? string.Empty;
         var dataTreeDirectoryPath = Path.GetFullPath(
-            Path.Combine(ybindDirectory, ybind.DataTreeDirectoryPath));
-        var connectionString = ResolveConnectionString(
-            connectionStringOverride ?? ybind.ConnectionString,
-            ybindDirectory);
+            Path.Combine(
+                ybindDirectory, ybind.DataTreeDirectoryPath));
+        var rawConnectionString =
+            connectionStringOverride ?? ybind.Database.ConnectionString;
+        var connectionString =
+            ResolveConnectionString(rawConnectionString, ybindDirectory);
+        var database = ybind.Database with { ConnectionString = connectionString };
         return ybind with {
             DataTreeDirectoryPath = dataTreeDirectoryPath,
-            ConnectionString = connectionString,
+            Database = database,
         };
     }
 

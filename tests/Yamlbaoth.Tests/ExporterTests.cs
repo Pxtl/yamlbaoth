@@ -40,17 +40,25 @@ public class ExporterTests {
         public void WriteYbind() {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
-                + "data-directory: data\n"
+                + "data-tree-directory-path: data\n"
                 + "layers:\n"
                 + "  - name: test\n"
                 + "    tables:\n"
                 + "      - table: main.items\n"
+                + "        name: items\n"
+                + "        do-insert: true\n"
+                + "        do-update: true\n"
+                + "        do-delete: true\n"
                 + "        fields:\n"
-                + "          - id\n"
-                + "          - label\n"
+                + "          - name: id\n"
+                + "            column: id\n"
+                + "            is-primary: true\n"
+                + "          - name: label\n"
+                + "            column: label\n"
                 + "database:\n"
                 + "  provider: sqlite\n"
-                + $"  connection-string: \"Data Source={DbPath}\"\n");
+                + $"  connection-string: \"Data Source={DbPath}\"\n"
+                + "  strategy: InMemoryMerge\n");
         }
 
         public IReadOnlyList<DataTreeRow> ReadData(YbindTable table)

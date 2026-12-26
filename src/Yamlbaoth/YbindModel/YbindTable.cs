@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Yamlbaoth.YbindModel;
 
 /// <summary>
@@ -7,8 +9,7 @@ namespace Yamlbaoth.YbindModel;
 /// The fully-qualified table reference, in <c>schema.tablename</c> form.
 /// </param>
 /// <param name="Name">
-/// The table's name within the data tree (defaults to the last <c>.</c>-segment
-/// of <paramref name="Table"/> when not explicitly declared).
+/// The table's name within the data tree.
 /// </param>
 /// <param name="DoInsert">Whether deploy may insert new rows into this table.</param>
 /// <param name="DoUpdate">Whether deploy may update existing rows of this table.</param>
@@ -22,8 +23,12 @@ public sealed record class YbindTable(
     bool DoInsert,
     bool DoUpdate,
     bool DoDelete,
-    IReadOnlyList<YbindField> Fields) {
-    /// <summary>The table's primary-key fields, in declared order.</summary>
+    IList<YbindField> Fields) {
+    /// <summary>
+    /// The table's primary-key fields, in declared order. Computed; not read
+    /// from the ybind file.
+    /// </summary>
+    [JsonIgnore]
     public IReadOnlyList<YbindField> PrimaryKeyFields
         => Fields.Where(f => f.IsPrimary).ToList();
 }

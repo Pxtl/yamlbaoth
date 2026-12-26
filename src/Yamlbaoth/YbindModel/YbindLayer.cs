@@ -7,5 +7,5 @@ namespace Yamlbaoth.YbindModel;
 /// <param name="Tables">The tables declared in this layer.</param>
 public sealed record class YbindLayer(
     string Name,
-    IReadOnlyList<YbindTable> Tables) {
+    IList<YbindTable> Tables) {
 }

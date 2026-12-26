@@ -41,20 +41,25 @@ public class DeployerTests {
             string doDelete = "true") {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
-                + "data-directory: data\n"
+                + "data-tree-directory-path: data\n"
                 + "layers:\n"
                 + "  - name: test\n"
                 + "    tables:\n"
                 + "      - table: main.items\n"
+                + "        name: items\n"
                 + $"        do-insert: {doInsert}\n"
                 + $"        do-update: {doUpdate}\n"
                 + $"        do-delete: {doDelete}\n"
                 + "        fields:\n"
-                + "          - id\n"
-                + "          - label\n"
+                + "          - name: id\n"
+                + "            column: id\n"
+                + "            is-primary: true\n"
+                + "          - name: label\n"
+                + "            column: label\n"
                 + "database:\n"
                 + "  provider: sqlite\n"
-                + $"  connection-string: \"Data Source={DbPath}\"\n");
+                + $"  connection-string: \"Data Source={DbPath}\"\n"
+                + "  strategy: InMemoryMerge\n");
         }
 
         public void WriteData(string yaml) {
@@ -300,19 +305,26 @@ public class DeployerTests {
             + "PRIMARY KEY (a, b))");
         File.WriteAllText(fx.YbindPath,
             "yamlbaoth-version: 1.0.0\n"
-            + "data-directory: data\n"
+            + "data-tree-directory-path: data\n"
             + "layers:\n"
             + "  - name: test\n"
             + "    tables:\n"
             + "      - table: main.pairs\n"
+            + "        name: pairs\n"
+            + "        do-insert: true\n"
+            + "        do-update: true\n"
+            + "        do-delete: true\n"
             + "        fields:\n"
-            + "          - column: a\n"
+            + "          - name: a\n"
+            + "            column: a\n"
             + "            is-primary: true\n"
-            + "          - column: b\n"
+            + "          - name: b\n"
+            + "            column: b\n"
             + "            is-primary: true\n"
             + "database:\n"
             + "  provider: sqlite\n"
-            + $"  connection-string: \"Data Source={fx.DbPath}\"\n");
+            + $"  connection-string: \"Data Source={fx.DbPath}\"\n"
+            + "  strategy: InMemoryMerge\n");
         Directory.CreateDirectory(fx.DataDir);
         File.WriteAllText(
             Path.Combine(fx.DataDir, "pairs.ybds.yaml"),
