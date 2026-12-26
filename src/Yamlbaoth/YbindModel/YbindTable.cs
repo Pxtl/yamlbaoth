@@ -20,6 +20,12 @@ public record YbindTable {
     /// </summary>
     public string? Name { get; init; }
     /// <summary>
+    /// When true, database columns of this table that are not declared in the
+    /// ybind are exported as nullable unknown-type fields, and columns found
+    /// in the data tree are deployed.
+    /// </summary>
+    public bool DoAutoColumns { get; init; } = true;
+    /// <summary>
     /// Whether deploy may insert new rows into this table.
     /// </summary>
     public bool DoInsert { get; init; }

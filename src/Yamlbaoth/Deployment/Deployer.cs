@@ -118,6 +118,7 @@ public static class Deployer {
                 $"table '{table.Table}' was not found in the database");
         }
         var fields = table.Fields.Where(f => !f.DoIgnore).ToList();
+        AddAutoColumns(ybdsRows, table, fields);
         var dbColumns = new HashSet<string>(
             db.GetColumns(table.Table),
             StringComparer.Ordinal);
@@ -266,5 +267,34 @@ public static class Deployer {
         resultRows.Sort((a, b) =>
             RowValueComparer.CompareRows(a, b, pkNames));
         return resultRows;
+    }
+
+    private static void AddAutoColumns(
+        IReadOnlyList<TableRow> rows,
+        YbindTable table,
+        List<YbindField> fields) {
+        if (!table.DoAutoColumns) {
+            return;
+        }
+        var declared = new HashSet<string>(
+            fields
+                .SelectMany(f => new[] { f.Name, f.Column })
+                .Where(n => n is not null)
+                .Select(n => n!),
+            StringComparer.Ordinal);
+        var autoColumns = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows) {
+            foreach (var key in row.Values.Keys) {
+                if (!declared.Contains(key)) {
+                    autoColumns.Add(key);
+                }
+            }
+        }
+        foreach (var column in autoColumns.OrderBy(c => c, StringComparer.Ordinal)) {
+            fields.Add(new YbindField {
+                Name = column,
+                Column = column,
+            });
+        }
     }
 }

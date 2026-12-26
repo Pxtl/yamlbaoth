@@ -89,6 +89,8 @@ public static class DataTreeReader {
         foreach (var key in childByKey.Keys) {
             knownFieldNames.Add(key);
         }
+        var ignoredFieldNames = new HashSet<string>(
+            table.Fields.Where(f => f.DoIgnore).Select(f => f.Name!));
         var values = new Dictionary<string, object?>();
         var childNodes = new List<(string Key, YamlNode Node)>();
         foreach (var entry in rowNode.Children) {
@@ -107,8 +109,15 @@ public static class DataTreeReader {
                 childNodes.Add((key, entry.Value));
             } else if (knownFieldNames.Contains(key)) {
                 values[key] = ParseScalar(entry.Value, key, table);
-            } else {
+            } else if (!table.DoAutoColumns) {
                 throw Fail(keyNode, $"unknown field '{key}' in {context}");
+            } else if (ignoredFieldNames.Contains(key)) {
+                throw Fail(
+                    keyNode,
+                    $"ignored field '{key}' is present in {context}"
+                );
+            } else {
+                values[key] = ParseScalar(entry.Value, key, table);
             }
         }
         var pkNames = table.PrimaryKeyFields
