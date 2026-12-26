@@ -43,16 +43,25 @@ public class YbindParserTests {
         table.DoUpdate.Should().BeFalse();
         table.DoDelete.Should().BeFalse();
         table.Fields.Should().HaveCount(2);
-        table.Fields[0].Should()
-            .Be(new YbindField("id", "id", true, false));
-        table.Fields[1].Should()
-            .Be(new YbindField("name", "name", null, false));
+        table.Fields[0].Should().Be(new YbindField {
+            Name = "id",
+            Column = "id",
+            IsPrimary = true,
+            DoIgnore = false,
+        });
+        table.Fields[1].Should().Be(new YbindField {
+            Name = "name",
+            Column = "name",
+            IsPrimary = null,
+            DoIgnore = false,
+        });
         table.PrimaryKeyFields.Should().BeEquivalentTo(new[] { table.Fields[0] });
 
-        file.Database.Should().Be(new YbindDatabase(
-            "sqlite",
-            "Data Source=test.db",
-            "InMemoryMerge"));
+        file.Database.Should().Be(new YbindDatabase {
+            Provider = "sqlite",
+            ConnectionString = "Data Source=test.db",
+            Strategy = "InMemoryMerge",
+        });
     }
 
     [Fact]
@@ -87,10 +96,18 @@ public class YbindParserTests {
         table.DoInsert.Should().BeFalse();
         table.DoUpdate.Should().BeTrue();
         table.DoDelete.Should().BeFalse();
-        table.Fields[0].Should()
-            .Be(new YbindField("id", "item_id", true, false));
-        table.Fields[1].Should()
-            .Be(new YbindField("label", "label", null, false));
+        table.Fields[0].Should().Be(new YbindField {
+            Name = "id",
+            Column = "item_id",
+            IsPrimary = true,
+            DoIgnore = false,
+        });
+        table.Fields[1].Should().Be(new YbindField {
+            Name = "label",
+            Column = "label",
+            IsPrimary = null,
+            DoIgnore = false,
+        });
         table.PrimaryKeyFields.Should().BeEquivalentTo(new[] { table.Fields[0] });
     }
 

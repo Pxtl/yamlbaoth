@@ -3,9 +3,13 @@ namespace Yamlbaoth.YbindModel;
 /// <summary>
 /// A layer declaration: a named group of tables sharing one data-tree directory.
 /// </summary>
-/// <param name="Name">The layer's name.</param>
-/// <param name="Tables">The tables declared in this layer.</param>
-public sealed record class YbindLayer(
-    string Name,
-    IList<YbindTable> Tables) {
+public sealed record YbindLayer {
+    /// <summary>
+    /// The layer's name.
+    /// </summary>
+    public string? Name { get; init; }
+    /// <summary>
+    /// The tables declared in this layer.
+    /// </summary>
+    public IList<YbindTable> Tables { get; init; } = new List<YbindTable>();
 }

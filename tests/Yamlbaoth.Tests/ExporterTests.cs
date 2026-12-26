@@ -65,16 +65,27 @@ public class ExporterTests {
             => DataTreeReader.ReadDatasetFile(DataPath, table);
 
         public static YbindTable ItemsTable()
-            => new YbindTable(
-                Table: "main.items",
-                Name: "items",
-                DoInsert: true,
-                DoUpdate: true,
-                DoDelete: true,
-                Fields: new[] {
-                    new YbindField("id", "id", true, false),
-                    new YbindField("label", "label", false, false),
-                });
+            => new YbindTable {
+                Table = "main.items",
+                Name = "items",
+                DoInsert = true,
+                DoUpdate = true,
+                DoDelete = true,
+                Fields = new[] {
+                    new YbindField {
+                        Name = "id",
+                        Column = "id",
+                        IsPrimary = true,
+                        DoIgnore = false,
+                    },
+                    new YbindField {
+                        Name = "label",
+                        Column = "label",
+                        IsPrimary = false,
+                        DoIgnore = false,
+                    },
+                },
+            };
 
         public void Dispose() {
             try {

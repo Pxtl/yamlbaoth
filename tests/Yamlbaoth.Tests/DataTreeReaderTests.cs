@@ -27,10 +27,22 @@ public class DataTreeReaderTests {
         string name,
         bool isPrimary = false,
         bool doIgnore = false)
-        => new(name, name, isPrimary, doIgnore);
+        => new() {
+            Name = name,
+            Column = name,
+            IsPrimary = isPrimary,
+            DoIgnore = doIgnore,
+        };
 
     private static YbindTable Table(params YbindField[] fields)
-        => new("main.items", "items", true, true, true, fields);
+        => new() {
+            Table = "main.items",
+            Name = "items",
+            DoInsert = true,
+            DoUpdate = true,
+            DoDelete = true,
+            Fields = fields,
+        };
 
     [Fact]
     public void ReadDatasetFile_AllValueTypes_ReadsRows() {

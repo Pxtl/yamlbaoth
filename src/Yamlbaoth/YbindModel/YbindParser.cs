@@ -35,7 +35,6 @@ public static partial class YbindParser {
         try {
             var deserializer = new DeserializerBuilder()
                 .WithNamingConvention(HyphenatedNamingConvention.Instance)
-                .WithObjectFactory(YbindObjectFactory.Create)
                 .Build();
 
             var ybind = deserializer.Deserialize<Ybind>(new StringReader(yaml));
@@ -134,6 +133,9 @@ public static partial class YbindParser {
             throw new YamlbaothException(
                 $"invalid yamlbaoth version '{ybind.YamlbaothVersion}'");
         }
+        if (ybind.Database is null) {
+            throw new YamlbaothException("missing 'database' section");
+        }
         if (ybind.Database.Provider is null) {
             throw new YamlbaothException("missing 'provider'");
         } else if (ybind.Database.Provider != "sqlite") {
@@ -213,44 +215,3 @@ public static partial class YbindParser {
     }
 }
 
-/// <summary>
-/// A custom object factory for the YamlDotNet deserializer.
-/// </summary>
-/// <remarks>
-/// YamlDotNet's default object factory uses <see cref="Activator"/> to create
-/// instances, which requires a parameterless constructor. The
-/// <see cref="Ybind"/> model uses records, which don't have a parameterless
-/// constructor (they have a single positional constructor). So this factory
-/// invokes the record's positional constructor, matching parameters by name
-/// and filling in default values where appropriate.
-/// </remarks>
-internal static class YbindObjectFactory {
-    public static object Create(Type type) {
-        if (type.IsGenericType
-            && type.GetGenericTypeDefinition() == typeof(IList<>)) {
-            var element = type.GetGenericArguments()[0];
-            var listType = typeof(List<>).MakeGenericType(element);
-            return Activator.CreateInstance(listType)!;
-        }
-        var ctor = type.GetConstructors()[0];
-        var parameters = ctor.GetParameters();
-        var args = new object?[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++) {
-            var p = parameters[i];
-            if (p.ParameterType.IsGenericType
-                && p.ParameterType.GetGenericTypeDefinition()
-                    == typeof(IList<>)) {
-                var element = p.ParameterType.GetGenericArguments()[0];
-                var listType = typeof(List<>).MakeGenericType(element);
-                args[i] = Activator.CreateInstance(listType)!;
-            } else {
-                args[i] = p.HasDefaultValue
-                    ? p.DefaultValue
-                    : (p.ParameterType.IsValueType
-                        ? Activator.CreateInstance(p.ParameterType)
-                        : null);
-            }
-        }
-        return ctor.Invoke(args)!;
-    }
-}
