@@ -19,13 +19,14 @@ public static class DataTreeWriter {
     public static void WriteDatasetFile(
         string path,
         YbindTable table,
-        IReadOnlyList<TableRow> rows) {
+        IReadOnlyList<TableRow> rows
+    ) {
         var dirPath = Path.GetDirectoryName(Path.GetFullPath(path));
         Directory.CreateDirectory(dirPath);
 
         var seq = new YamlSequenceNode();
         foreach (var row in rows) {
-            seq.Children.Add(RowMap(row, table, new HashSet<string>()));
+            seq.Children.Add(RenderRow(row, table, new HashSet<string>()));
         }
         var stream = new YamlStream(new YamlDocument(seq));
         using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
@@ -39,17 +40,19 @@ public static class DataTreeWriter {
     /// columns) are implied from the parent row, so they are omitted from the
     /// child rows.
     /// </summary>
-    private static YamlMappingNode RowMap(
+    private static YamlMappingNode RenderRow(
         TableRow row,
         YbindTable table,
-        HashSet<string> impliedFieldNames) {
+        HashSet<string> impliedFieldNames
+    ) {
         var map = new YamlMappingNode();
         foreach (var field in table.Fields
             .Where(f => !f.DoIgnore && !impliedFieldNames.Contains(f.Name!))) {
             // Field names are plain scalars; values are quoted in ValueNode.
             map.Children.Add(
                 new YamlScalarNode(field.Name),
-                ValueNode(row.Values[field.Name], field, table));
+                ValueNode(row.Values[field.Name], field, table)
+            );
         }
         foreach (var child in table.Children) {
             if (!row.ChildRows.TryGetValue(child.Key, out var childRows)
@@ -59,7 +62,7 @@ public static class DataTreeWriter {
             var implied = ImpliedFieldNames(child);
             var childSeq = new YamlSequenceNode();
             foreach (var childRow in childRows) {
-                childSeq.Children.Add(RowMap(childRow, child, implied));
+                childSeq.Children.Add(RenderRow(childRow, child, implied));
             }
             map.Children.Add(new YamlScalarNode(child.Key), childSeq);
         }
@@ -87,7 +90,8 @@ public static class DataTreeWriter {
     private static YamlScalarNode ValueNode(
         object? value,
         YbindField field,
-        YbindTable table) {
+        YbindTable table
+    ) {
         switch (value) {
             case null:
                 return new YamlScalarNode("null");
@@ -102,11 +106,13 @@ public static class DataTreeWriter {
             case byte[]:
                 throw new YamlbaothException(
                     $"blob column '{field.Column}' of table '{table.Name}' cannot be "
-                    + "written to the data tree yet");
+                    + "written to the data tree yet"
+                );
             default:
                 throw new YamlbaothException(
                     $"unsupported value type '{value.GetType().Name}' for field "
-                    + $"'{field.Name}' of table '{table.Name}'");
+                    + $"'{field.Name}' of table '{table.Name}'"
+                );
         }
     }
 

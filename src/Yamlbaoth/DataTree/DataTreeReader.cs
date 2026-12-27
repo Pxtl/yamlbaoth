@@ -21,10 +21,12 @@ public static class DataTreeReader {
     /// </summary>
     public static IReadOnlyList<TableRow> ReadDatasetFile(
         string path,
-        YbindTable table) {
+        YbindTable table
+    ) {
         if (!File.Exists(path)) {
             throw new YamlbaothException(
-                $"no dataset file for table '{table.Name}' at '{path}'");
+                $"no dataset file for table '{table.Name}' at '{path}'"
+            );
         }
         string text;
         using (var fileReader = new StreamReader(path)) {
@@ -41,18 +43,20 @@ public static class DataTreeReader {
         if (!(root is YamlSequenceNode seq)) {
             throw Fail(
                 root,
-                $"dataset file for table '{table.Name}' must be a list of rows");
+                $"dataset file for table '{table.Name}' must be a list of rows"
+            );
         }
 
         var rows = new List<TableRow>();
         foreach (var child in seq.Children) {
-            rows.Add(ParseRow(child, table, null));
+            rows.Add(ParseRow(child, table, parent: null));
         }
         SortRows(rows, table);
         ValidateUniqueKeys(
             rows,
             table,
-            table.PrimaryKeyFields.Select(f => f.Name!).ToList());
+            table.PrimaryKeyFields.Select(f => f.Name!).ToList()
+        );
         return rows;
     }
 
@@ -66,7 +70,8 @@ public static class DataTreeReader {
     private static TableRow ParseRow(
         YamlNode node,
         YbindTable table,
-        YbindTable? parent) {
+        YbindTable? parent
+    ) {
         var impliedFieldNames = ImpliedFieldNames(table, parent);
         var context = parent is null
             ? $"a row of table '{table.Name}'"
@@ -79,7 +84,8 @@ public static class DataTreeReader {
             .ToList();
         var childByKey = table.Children.ToDictionary(c => c.Key!);
         var knownFieldNames = new HashSet<string>(
-            childFields.Select(f => f.Name!));
+            childFields.Select(f => f.Name!)
+        );
         foreach (var key in childByKey.Keys) {
             knownFieldNames.Add(key);
         }
@@ -94,7 +100,8 @@ public static class DataTreeReader {
                 throw Fail(
                     keyNode,
                     $"{context}: column '{key}' is implied from the parent row and "
-                    + "must not be declared");
+                    + "must not be declared"
+                );
             }
             if (childByKey.TryGetValue(key, out var child)) {
                 childNodes.Add((key, entry.Value));
@@ -112,7 +119,8 @@ public static class DataTreeReader {
             if (!values.ContainsKey(name) || values[name] is null) {
                 throw Fail(
                     rowNode,
-                    $"{context} is missing its primary key column '{name}'");
+                    $"{context} is missing its primary key column '{name}'"
+                );
             }
         }
         var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
@@ -131,7 +139,8 @@ public static class DataTreeReader {
         YamlNode node,
         YbindChild child,
         YbindTable parent,
-        IReadOnlyDictionary<string, object?> parentValues) {
+        IReadOnlyDictionary<string, object?> parentValues
+    ) {
         var context = $"child '{child.Key}' of table '{parent.Name}'";
         if (!(node is YamlSequenceNode seq)) {
             throw Fail(node, $"expected '{context}' to be a list of rows");
@@ -143,7 +152,8 @@ public static class DataTreeReader {
                 throw Fail(
                     seq,
                     $"a row of table '{parent.Name}' declares {child.Key} children but "
-                    + $"'{field.Name}' (its '{child.Key}' relation column) is null");
+                    + $"'{field.Name}' (its '{child.Key}' relation column) is null"
+                );
             }
         }
         var impliedFieldNames = ImpliedFieldNames(child, parent);
@@ -167,7 +177,8 @@ public static class DataTreeReader {
     /// </summary>
     private static HashSet<string> ImpliedFieldNames(
         YbindTable table,
-        YbindTable? parent) {
+        YbindTable? parent
+    ) {
         if (parent is null) {
             return new HashSet<string>();
         }
@@ -195,12 +206,14 @@ public static class DataTreeReader {
     private static object? ParseScalar(
         YamlNode node,
         string fieldName,
-        YbindTable table) {
+        YbindTable table
+    ) {
         if (!(node is YamlScalarNode scalar)) {
             throw Fail(
                 node,
                 $"field '{fieldName}' of table '{table.Name}' must be a scalar value, "
-                + "not a list or mapping");
+                + "not a list or mapping"
+            );
         }
         if (scalar.Style is ScalarStyle.SingleQuoted or ScalarStyle.DoubleQuoted) {
             return scalar.Value;
@@ -292,7 +305,8 @@ public static class DataTreeReader {
     private static void ValidateUniqueKeys(
         IReadOnlyList<TableRow> rows,
         YbindTable table,
-        IReadOnlyList<string> pkNames) {
+        IReadOnlyList<string> pkNames
+    ) {
         for (var i = 1; i < rows.Count; i++) {
             var a = rows[i - 1];
             var b = rows[i];
@@ -306,10 +320,12 @@ public static class DataTreeReader {
             if (duplicate) {
                 var keys = string.Join(
                     ", ",
-                    pkNames.Select(n => $"{n}: {b[n]}"));
+                    pkNames.Select(n => $"{n}: {b[n]}")
+                );
                 throw new YamlbaothException(
                     $"table '{table.Name}' declares the same primary key ({keys}) "
-                    + "more than once in its dataset file");
+                    + "more than once in its dataset file"
+                );
             }
         }
     }
@@ -318,7 +334,8 @@ public static class DataTreeReader {
         IReadOnlyList<TableRow> rows,
         YbindChild child,
         YbindTable parent,
-        IReadOnlyList<string> pkNames) {
+        IReadOnlyList<string> pkNames
+    ) {
         for (var i = 1; i < rows.Count; i++) {
             var a = rows[i - 1];
             var b = rows[i];
@@ -332,7 +349,8 @@ public static class DataTreeReader {
             if (duplicate) {
                 throw new YamlbaothException(
                     $"child '{child.Key}' of table '{parent.Name}' declares the same "
-                    + "primary key more than once under one row");
+                    + "primary key more than once under one row"
+                );
             }
         }
     }
