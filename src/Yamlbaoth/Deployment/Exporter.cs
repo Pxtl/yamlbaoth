@@ -18,6 +18,7 @@ public static class Exporter {
         Ybind ybind) {
         using var db = SqliteConnectionFactory.Instance.Connect(
             ybind.Database.ConnectionString);
+        var ctx = new ExportContext(db);
         foreach (var layer in TopologicalOrder(ybind.Layers)) {
             var layerPath = layer.IsDirectory
                 ? Path.Combine(
@@ -25,32 +26,31 @@ public static class Exporter {
                     layer.Name!)
                 : ybind.DataTreeDirectoryPath;
             foreach (var table in layer.Tables) {
-                ExportTable(db, layerPath, table);
+                ExportTable(ctx, layerPath, table);
             }
         }
     }
 
     private static void ExportTable(
-        SqliteDatabase db,
+        ExportContext ctx,
         string dataRoot,
         YbindTable table) {
-        var parentRows = ReadRows(db, table);
+        var parentRows = ctx.ReadRows(table);
         var childExports = new List<(
             YbindChild Child,
-            IReadOnlyList<IReadOnlyList<DataTreeRow>> RowsPerParent)>();
+            IReadOnlyList<IReadOnlyList<TableRow>> RowsPerParent)>();
         foreach (var child in table.Children) {
-            childExports.Add((child, ExportChildRows(db, table, child, parentRows)));
+            childExports.Add((child, ExportChildRows(ctx, table, child, parentRows)));
         }
         var rows = new List<TableRow>();
         for (var i = 0; i < parentRows.Count; i++) {
-            var values = parentRows[i].ToDictionary(
-                kvp => kvp.Key,
-                kvp => kvp.Value);
-            var childRows = new Dictionary<string, IReadOnlyList<DataTreeRow>>();
+            var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
             foreach (var (child, rowsPerParent) in childExports) {
                 childRows[child.Key] = rowsPerParent[i];
             }
-            rows.Add(new TableRow(values, childRows));
+            rows.Add(new TableRow(
+                new Dictionary<string, object?>(parentRows[i]),
+                childRows));
         }
         Directory.CreateDirectory(dataRoot);
         DataTreeWriter.WriteDatasetFile(
@@ -59,34 +59,16 @@ public static class Exporter {
             rows);
     }
 
-    private static IReadOnlyList<IReadOnlyList<DataTreeRow>> ExportChildRows(
-        SqliteDatabase db,
+    private static IReadOnlyList<IReadOnlyList<TableRow>> ExportChildRows(
+        ExportContext ctx,
         YbindTable table,
         YbindChild child,
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> parentRows) {
-        var childTable = child;
-        var childRows = ReadRows(db, childTable);
-        var childFieldByColumn = childTable.Fields
-            .Where(f => !f.DoIgnore)
-            .ToDictionary(f => f.Column);
+        IReadOnlyList<Dictionary<string, object?>> parentRows) {
+        var groups = ctx.ChildGroups(child);
+        var groupOrder = groups.Keys.ToList();
         var parentFieldByColumn = table.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
-
-        var groups = new Dictionary<PkKey,
-            List<IReadOnlyDictionary<string, object?>>>();
-        var groupOrder = new List<PkKey>();
-        foreach (var row in childRows) {
-            var key = new PkKey(child.To.Select(
-                c => row[childFieldByColumn[c].Name!]));
-            if (groups.TryGetValue(key, out var group)) {
-                group.Add(row);
-            } else {
-                groups[key] = group =
-                    new List<IReadOnlyDictionary<string, object?>> { row };
-                groupOrder.Add(key);
-            }
-        }
 
         var parentKeys = parentRows
             .Select(row => new PkKey(
@@ -108,34 +90,78 @@ public static class Exporter {
             }
             if (count == 0) {
                 throw new YamlbaothException(
-                    $"database contains rows of child table '{childTable.Table}' "
+                    $"database contains rows of child table '{child.Table}' "
                     + "with no matching row of parent table "
                     + $"'{table.Table}' on the relation columns "
                     + $"({string.Join(", ", child.To)})");
             }
             if (count > 1) {
                 throw new YamlbaothException(
-                    $"rows of child table '{childTable.Table}' match more than one "
+                    $"rows of child table '{child.Table}' match more than one "
                     + $"row of parent table '{table.Table}' on the relation columns "
                     + $"({string.Join(", ", child.From)}); the relation must match "
                     + "at most one parent row");
             }
         }
 
-        var result = new List<IReadOnlyList<DataTreeRow>>();
+        var nestedGroups = new Dictionary<PkKey, IReadOnlyList<TableRow>>();
+        foreach (var key in groupOrder) {
+            nestedGroups[key] = groups[key]
+                .Select(row => BuildNestedRow(ctx, child, row))
+                .ToList();
+        }
+        var result = new List<IReadOnlyList<TableRow>>();
         foreach (var key in parentKeys) {
-            List<IReadOnlyDictionary<string, object?>> group;
-            if (!groups.TryGetValue(key, out group)) {
-                group = new List<IReadOnlyDictionary<string, object?>>();
+            IReadOnlyList<TableRow> group;
+            if (!nestedGroups.TryGetValue(key, out group)) {
+                group = new List<TableRow>();
             }
-            result.Add(group
-                .Select(row => new DataTreeRow(row))
-                .ToList());
+            result.Add(group);
         }
         return result;
     }
 
-    private static List<Dictionary<string, object?>> ReadRows(
+    /// <summary>
+    /// Builds the nested <see cref="TableRow"/> for one database row of
+    /// <paramref name="table"/>, attaching its children recursively.
+    /// </summary>
+    private static TableRow BuildNestedRow(
+        ExportContext ctx,
+        YbindTable table,
+        Dictionary<string, object?> row) {
+        var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
+        foreach (var child in table.Children) {
+            childRows[child.Key] = ChildRowsForParent(ctx, table, child, row);
+        }
+        return new TableRow(row, childRows);
+    }
+
+    /// <summary>
+    /// The nested <see cref="TableRow"/>s of the children of
+    /// <paramref name="parentRow"/> (a row of <paramref name="parentTable"/>),
+    /// matched by the child's relation columns.
+    /// </summary>
+    private static IReadOnlyList<TableRow> ChildRowsForParent(
+        ExportContext ctx,
+        YbindTable parentTable,
+        YbindChild child,
+        Dictionary<string, object?> parentRow) {
+        var groups = ctx.ChildGroups(child);
+        var parentFieldByColumn = parentTable.Fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column);
+        var parentKey = new PkKey(child.From.Select(
+            c => parentRow[parentFieldByColumn[c].Name!]));
+        List<Dictionary<string, object?>> group;
+        if (!groups.TryGetValue(parentKey, out group)) {
+            group = new List<Dictionary<string, object?>>();
+        }
+        return group
+            .Select(row => BuildNestedRow(ctx, child, row))
+            .ToList();
+    }
+
+    private static List<Dictionary<string, object?>> ReadRowsFromDb(
         SqliteDatabase db,
         YbindTable table) {
         if (!db.TableExists(table.Table)) {
@@ -161,6 +187,56 @@ public static class Exporter {
             .Select(dbRow => fields.ToDictionary(
                 f => f.Name!, f => dbRow[f.Column!]))
             .ToList();
+    }
+
+    /// <summary>
+    /// Caches shared across one export so each database table is read once
+    /// and each child table's rows are grouped once.
+    /// </summary>
+    private sealed class ExportContext {
+        private readonly SqliteDatabase _db;
+        private readonly Dictionary<string, List<Dictionary<string, object?>>> _rowCache
+            = new();
+        private readonly Dictionary<string,
+            Dictionary<PkKey, List<Dictionary<string, object?>>>> _groupCache
+            = new();
+
+        public ExportContext(SqliteDatabase db) {
+            _db = db;
+        }
+
+        public List<Dictionary<string, object?>> ReadRows(YbindTable table) {
+            if (_rowCache.TryGetValue(table.Table, out var rows)) {
+                return rows;
+            }
+            rows = ReadRowsFromDb(_db, table);
+            _rowCache[table.Table] = rows;
+            return rows;
+        }
+
+        public Dictionary<PkKey, List<Dictionary<string, object?>>> ChildGroups(
+            YbindChild child) {
+            if (_groupCache.TryGetValue(child.Table, out var groups)) {
+                return groups;
+            }
+            var childRows = ReadRows(child);
+            var childFieldByColumn = child.Fields
+                .Where(f => !f.DoIgnore)
+                .ToDictionary(f => f.Column);
+            groups = new Dictionary<PkKey, List<Dictionary<string, object?>>>();
+            foreach (var row in childRows) {
+                var key = new PkKey(child.To.Select(
+                    c => row[childFieldByColumn[c].Name!]));
+                if (groups.TryGetValue(key, out var group)) {
+                    group.Add(row);
+                } else {
+                    groups[key] =
+                        new List<Dictionary<string, object?>> { row };
+                }
+            }
+            _groupCache[child.Table] = groups;
+            return groups;
+        }
     }
 
     /// <summary>

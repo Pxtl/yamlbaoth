@@ -25,47 +25,58 @@ public static class DataTreeWriter {
 
         var seq = new YamlSequenceNode();
         foreach (var row in rows) {
-            var map = new YamlMappingNode();
-            foreach (var field in table.Fields.Where(f => !f.DoIgnore)) {
-                // Field names are plain scalars; values are quoted in ValueNode.
-                map.Children.Add(
-                    new YamlScalarNode(field.Name),
-                    ValueNode(row.Values[field.Name], field, table));
-            }
-            foreach (var child in table.Children) {
-                var hasChildRows = row.ChildRows.TryGetValue(
-                    child.Key,
-                    out var childRows);
-                if (!hasChildRows || childRows.Count == 0) {
-                    continue;
-                }
-                var toFields = new HashSet<YbindField>(
-                    child.To.Select(
-                        c => child.Fields.First(f => f.Column == c)));
-                var childSeq = new YamlSequenceNode();
-                foreach (var childRow in childRows) {
-                    var childMap = new YamlMappingNode();
-                    foreach (var field in child.Fields
-                        .Where(f => !f.DoIgnore)) {
-                        if (toFields.Contains(field)) {
-                            continue;
-                        }
-                        childMap.Children.Add(
-                            new YamlScalarNode(field.Name),
-                            ValueNode(
-                                childRow.Values[field.Name],
-                                field,
-                                child));
-                    }
-                    childSeq.Children.Add(childMap);
-                }
-                map.Children.Add(new YamlScalarNode(child.Key), childSeq);
-            }
-            seq.Children.Add(map);
+            seq.Children.Add(RowMap(row, table, new HashSet<string>()));
         }
         var stream = new YamlStream(new YamlDocument(seq));
         using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
         stream.Save(writer);
+    }
+
+    /// <summary>
+    /// Renders one row of the data tree at any depth: the row's own fields,
+    /// then its nested child rows as a YAML sequence, each rendered
+    /// recursively. The relation columns (a child's <see cref="YbindChild.To"/>
+    /// columns) are implied from the parent row, so they are omitted from the
+    /// child rows.
+    /// </summary>
+    private static YamlMappingNode RowMap(
+        TableRow row,
+        YbindTable table,
+        HashSet<string> impliedFieldNames) {
+        var map = new YamlMappingNode();
+        foreach (var field in table.Fields
+            .Where(f => !f.DoIgnore && !impliedFieldNames.Contains(f.Name!))) {
+            // Field names are plain scalars; values are quoted in ValueNode.
+            map.Children.Add(
+                new YamlScalarNode(field.Name),
+                ValueNode(row.Values[field.Name], field, table));
+        }
+        foreach (var child in table.Children) {
+            if (!row.ChildRows.TryGetValue(child.Key, out var childRows)
+                || childRows.Count == 0) {
+                continue;
+            }
+            var implied = ImpliedFieldNames(child);
+            var childSeq = new YamlSequenceNode();
+            foreach (var childRow in childRows) {
+                childSeq.Children.Add(RowMap(childRow, child, implied));
+            }
+            map.Children.Add(new YamlScalarNode(child.Key), childSeq);
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// The field names of <paramref name="child"/'s relation columns (its
+    /// <see cref="YbindChild.To"/> columns), which are implied from the parent
+    /// row and omitted from the child rows.
+    /// </summary>
+    private static HashSet<string> ImpliedFieldNames(YbindChild child) {
+        var names = child.Fields
+            .Where(f => child.To.Contains(f.Column))
+            .Select(f => f.Name!)
+            .ToList();
+        return new HashSet<string>(names);
     }
 
     /// <summary>

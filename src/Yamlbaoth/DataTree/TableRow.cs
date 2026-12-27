@@ -1,8 +1,9 @@
 namespace Yamlbaoth.DataTree;
 
 /// <summary>
-/// One row of a table's data-tree file: the row's field values plus its
-/// nested child rows.
+/// One row of a table's data-tree file: the row's field values plus its nested
+/// child rows. Any row can have children, so the data tree is n-level: a
+/// child row is itself a <see cref="TableRow"/> and may carry its own children.
 /// </summary>
 public sealed class TableRow {
     public IReadOnlyDictionary<string, object?> Values { get; }
@@ -13,13 +14,13 @@ public sealed class TableRow {
     /// the relation columns are not present, since their values are implied
     /// from the parent row.
     /// </summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<DataTreeRow>> ChildRows {
+    public IReadOnlyDictionary<string, IReadOnlyList<TableRow>> ChildRows {
         get;
     }
 
     public TableRow(
         IReadOnlyDictionary<string, object?> values,
-        IReadOnlyDictionary<string, IReadOnlyList<DataTreeRow>> childRows) {
+        IReadOnlyDictionary<string, IReadOnlyList<TableRow>> childRows) {
         Values = values;
         ChildRows = childRows;
     }
@@ -29,4 +30,11 @@ public sealed class TableRow {
     /// </summary>
     public object? this[string fieldName]
         => Values.TryGetValue(fieldName, out var value) ? value : null;
+
+    /// <summary>
+    /// Strict value equality used by the InMemoryMerge strategy: the runtime
+    /// types must match and the values must be equal.
+    /// </summary>
+    public static bool ValuesEqual(object? a, object? b)
+        => RowValueComparer.ValuesEqual(a, b);
 }
