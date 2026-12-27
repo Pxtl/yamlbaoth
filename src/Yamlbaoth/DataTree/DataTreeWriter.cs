@@ -33,19 +33,19 @@ public static class DataTreeWriter {
                     ValueNode(row.Values[field.Name], field, table));
             }
             foreach (var child in table.Children) {
-                var childRows = row.Children
-                    .FirstOrDefault(c => c.Child == child)?.Rows
-                    ?? Array.Empty<DataTreeRow>();
-                if (childRows.Count == 0) {
+                var hasChildRows = row.ChildRows.TryGetValue(
+                    child.Key,
+                    out var childRows);
+                if (!hasChildRows || childRows.Count == 0) {
                     continue;
                 }
                 var toFields = new HashSet<YbindField>(
                     child.To.Select(
-                        c => child.TableDeclaration!.Fields.First(f => f.Column == c)));
+                        c => child.Fields.First(f => f.Column == c)));
                 var childSeq = new YamlSequenceNode();
                 foreach (var childRow in childRows) {
                     var childMap = new YamlMappingNode();
-                    foreach (var field in child.TableDeclaration!.Fields
+                    foreach (var field in child.Fields
                         .Where(f => !f.DoIgnore)) {
                         if (toFields.Contains(field)) {
                             continue;
@@ -55,7 +55,7 @@ public static class DataTreeWriter {
                             ValueNode(
                                 childRow.Values[field.Name],
                                 field,
-                                child.TableDeclaration!));
+                                child));
                     }
                     childSeq.Children.Add(childMap);
                 }

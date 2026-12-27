@@ -5,7 +5,12 @@ namespace Yamlbaoth.YbindModel;
 /// <summary>
 /// A database table declaration within a <see cref="YbindLayer"/>.
 /// </summary>
-public sealed record YbindTable {
+/// <remarks>
+/// <see cref="YbindChild"/> is a table that is declared as a child of
+/// another table, so it is a subclass of this record and shares all of
+/// these members; a child adds only its <c>Relation</c>.
+/// </remarks>
+public record YbindTable {
     /// <summary>
     /// The fully-qualified table reference, in <c>schema.tablename</c> form.
     /// </summary>

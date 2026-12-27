@@ -7,13 +7,21 @@ namespace Yamlbaoth.DataTree;
 public sealed class TableRow {
     public IReadOnlyDictionary<string, object?> Values { get; }
 
-    public IReadOnlyList<ChildRows> Children { get; }
+    /// <summary>
+    /// The row's nested child rows, keyed by the child table's data-tree
+    /// name. Values are the child's rows sorted by the child's primary key;
+    /// the relation columns are not present, since their values are implied
+    /// from the parent row.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<DataTreeRow>> ChildRows {
+        get;
+    }
 
     public TableRow(
         IReadOnlyDictionary<string, object?> values,
-        IReadOnlyList<ChildRows> children) {
+        IReadOnlyDictionary<string, IReadOnlyList<DataTreeRow>> childRows) {
         Values = values;
-        Children = children;
+        ChildRows = childRows;
     }
 
     /// <summary>

@@ -58,14 +58,14 @@ public class DataTreeWriterTests {
                 ["label"] = "alpha",
                 ["active"] = true,
                 ["note"] = null,
-            }, Array.Empty<ChildRows>()),
+            }, new Dictionary<string, IReadOnlyList<DataTreeRow>>()),
             new TableRow(new Dictionary<string, object?> {
                 ["id"] = 2L,
                 ["count"] = 2.25,
                 ["label"] = "bêta",
                 ["active"] = false,
                 ["note"] = "a note",
-            }, Array.Empty<ChildRows>()),
+            }, new Dictionary<string, IReadOnlyList<DataTreeRow>>()),
         };
         var path = Path.Combine(dir.Path, "sub", "items.ybds.yaml");
 
@@ -93,10 +93,10 @@ public class DataTreeWriterTests {
         var rows = new[] {
             new TableRow(
                 new Dictionary<string, object?> { ["id"] = 2L },
-                Array.Empty<ChildRows>()),
+                new Dictionary<string, IReadOnlyList<DataTreeRow>>()),
             new TableRow(
                 new Dictionary<string, object?> { ["id"] = 1L },
-                Array.Empty<ChildRows>()),
+                new Dictionary<string, IReadOnlyList<DataTreeRow>>()),
         };
         var path = Path.Combine(dir.Path, "items.ybds.yaml");
 
@@ -116,12 +116,65 @@ public class DataTreeWriterTests {
             new TableRow(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["data"] = new byte[] { 1 },
-            }, Array.Empty<ChildRows>()),
+            }, new Dictionary<string, IReadOnlyList<DataTreeRow>>()),
         };
         var path = Path.Combine(dir.Path, "items.ybds.yaml");
 
         var action = () => DataTreeWriter.WriteDatasetFile(path, table, rows);
 
         action.Should().Throw<YamlbaothException>().WithMessage("*blob*");
+    }
+
+    [Fact]
+    public void WriteDatasetFile_WritesChildRowsNestedUnderChildTable() {
+        using var dir = new TempDir();
+        var child = new YbindChild {
+            Table = "main.tags",
+            Relation = new YbindChildRelation {
+                From = new List<string> { "id" },
+                To = new List<string> { "item-id" },
+            },
+            Fields = new[] {
+                Field("id", isPrimary: true),
+                Field("item-id", isPrimary: true),
+                Field("label"),
+            },
+        };
+        var table = new YbindTable {
+            Table = "main.items",
+            Name = "items",
+            DoInsert = true,
+            DoUpdate = true,
+            DoDelete = true,
+            Fields = new[] { Field("id", isPrimary: true), Field("label") },
+            Children = new[] { child },
+        };
+        var rows = new[] {
+            new TableRow(
+                new Dictionary<string, object?> {
+                    ["id"] = 1L,
+                    ["label"] = "alpha",
+                },
+                new Dictionary<string, IReadOnlyList<DataTreeRow>> {
+                    [child.Key] = new[] {
+                        new DataTreeRow(new Dictionary<string, object?> {
+                            ["id"] = 1L,
+                            ["label"] = "t1",
+                        }),
+                        new DataTreeRow(new Dictionary<string, object?> {
+                            ["id"] = 2L,
+                            ["label"] = "t2",
+                        }),
+                    },
+                }),
+        };
+        var path = Path.Combine(dir.Path, "items.ybds.yaml");
+
+        DataTreeWriter.WriteDatasetFile(path, table, rows);
+        var text = File.ReadAllText(path);
+
+        text.Should().Contain($"{child.Key}:");
+        text.Should().Contain("t1");
+        text.Should().Contain("t2");
     }
 }

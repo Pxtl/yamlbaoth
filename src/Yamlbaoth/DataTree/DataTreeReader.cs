@@ -80,14 +80,14 @@ public static class DataTreeReader {
                     + $"'{pk.Name}'");
             }
         }
-        var children = new List<ChildRows>();
+        var childRows = new Dictionary<string, IReadOnlyList<DataTreeRow>>();
         foreach (var (key, childNode) in childNodes) {
-            children.Add(ParseChildRows(childNode, childByKey[key], table, values));
+            childRows[key] = ParseChildRows(childNode, childByKey[key], table, values);
         }
-        return new TableRow(values, children);
+        return new TableRow(values, childRows);
     }
 
-    private static ChildRows ParseChildRows(
+    private static IReadOnlyList<DataTreeRow> ParseChildRows(
         YamlNode node,
         YbindChild child,
         YbindTable table,
@@ -106,7 +106,7 @@ public static class DataTreeReader {
                     + $"'{field.Name}' (its '{child.Key}' relation column) is null");
             }
         }
-        var childFields = child.TableDeclaration!.Fields.Where(f => !f.DoIgnore).ToList();
+        var childFields = child.Fields.Where(f => !f.DoIgnore).ToList();
         var toFieldNames = new HashSet<string>(
             child.To.Select(c => childFields.First(f => f.Column == c).Name));
         var rows = new List<DataTreeRow>();
@@ -115,7 +115,7 @@ public static class DataTreeReader {
         }
         SortChildRows(rows, child);
         ValidateChildUniqueKeys(rows, child, table);
-        return new ChildRows { Child = child, Rows = rows };
+        return rows;
     }
 
     private static DataTreeRow ParseChildRow(
@@ -145,9 +145,9 @@ public static class DataTreeReader {
             if (!known.Contains(key)) {
                 throw Fail(keyNode, $"unknown field '{key}' in {context}");
             }
-            values[key] = ParseScalar(entry.Value, key, child.TableDeclaration!);
+            values[key] = ParseScalar(entry.Value, key, child);
         }
-        foreach (var pk in child.TableDeclaration!.PrimaryKeyFields) {
+        foreach (var pk in child.PrimaryKeyFields) {
             if (toFieldNames.Contains(pk.Name!)) {
                 continue;
             }
@@ -275,7 +275,7 @@ public static class DataTreeReader {
     }
 
     private static void SortChildRows(List<DataTreeRow> rows, YbindChild child) {
-        var pk = child.TableDeclaration!.PrimaryKeyFields
+        var pk = child.PrimaryKeyFields
             .Where(f => !child.To.Contains(f.Column))
             .ToList();
         var pkNames = pk.Select(f => f.Name!).ToList();
@@ -310,7 +310,7 @@ public static class DataTreeReader {
         IReadOnlyList<DataTreeRow> rows,
         YbindChild child,
         YbindTable table) {
-        var pk = child.TableDeclaration!.PrimaryKeyFields
+        var pk = child.PrimaryKeyFields
             .Where(f => !child.To.Contains(f.Column))
             .ToList();
         var pkNames = pk.Select(f => f.Name!).ToList();

@@ -35,19 +35,22 @@ public static class Exporter {
         string dataRoot,
         YbindTable table) {
         var parentRows = ReadRows(db, table);
-        var children = new List<IReadOnlyList<ChildRows>>();
+        var childExports = new List<(
+            YbindChild Child,
+            IReadOnlyList<IReadOnlyList<DataTreeRow>> RowsPerParent)>();
         foreach (var child in table.Children) {
-            children.Add(ExportChildRows(db, table, child, parentRows));
+            childExports.Add((child, ExportChildRows(db, table, child, parentRows)));
         }
         var rows = new List<TableRow>();
         for (var i = 0; i < parentRows.Count; i++) {
-            var perChild = children
-                .Select(list => list[i])
-                .ToList();
             var values = parentRows[i].ToDictionary(
                 kvp => kvp.Key,
                 kvp => kvp.Value);
-            rows.Add(new TableRow(values, perChild));
+            var childRows = new Dictionary<string, IReadOnlyList<DataTreeRow>>();
+            foreach (var (child, rowsPerParent) in childExports) {
+                childRows[child.Key] = rowsPerParent[i];
+            }
+            rows.Add(new TableRow(values, childRows));
         }
         Directory.CreateDirectory(dataRoot);
         DataTreeWriter.WriteDatasetFile(
@@ -56,12 +59,12 @@ public static class Exporter {
             rows);
     }
 
-    private static IReadOnlyList<ChildRows> ExportChildRows(
+    private static IReadOnlyList<IReadOnlyList<DataTreeRow>> ExportChildRows(
         SqliteDatabase db,
         YbindTable table,
         YbindChild child,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> parentRows) {
-        var childTable = child.TableDeclaration!;
+        var childTable = child;
         var childRows = ReadRows(db, childTable);
         var childFieldByColumn = childTable.Fields
             .Where(f => !f.DoIgnore)
@@ -119,18 +122,15 @@ public static class Exporter {
             }
         }
 
-        var result = new List<ChildRows>();
+        var result = new List<IReadOnlyList<DataTreeRow>>();
         foreach (var key in parentKeys) {
             List<IReadOnlyDictionary<string, object?>> group;
             if (!groups.TryGetValue(key, out group)) {
                 group = new List<IReadOnlyDictionary<string, object?>>();
             }
-            result.Add(new ChildRows {
-                Child = child,
-                Rows = group
-                    .Select(row => new DataTreeRow(row))
-                    .ToList(),
-            });
+            result.Add(group
+                .Select(row => new DataTreeRow(row))
+                .ToList());
         }
         return result;
     }

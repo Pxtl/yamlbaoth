@@ -293,7 +293,7 @@ public static partial class YbindParser {
         var childParents = new Dictionary<string, string>();
         foreach (var other in layerTables) {
             foreach (var child in other.Children) {
-                if (topLevel.Contains(child.TableDeclaration!.Table!)) {
+                if (topLevel.Contains(child.Table!)) {
                     throw new YamlbaothException(
                         $"table '{child.Table}' is declared both as a "
                         + $"top-level table and as a child of table "

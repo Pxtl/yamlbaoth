@@ -54,7 +54,7 @@ public static class Deployer {
                         reports.Add(
                             DeployTable(
                                 db,
-                                child.TableDeclaration!,
+                                child,
                                 FlattenChildRows(tableRows, table, child),
                                 isDryRun));
                     }
@@ -220,43 +220,43 @@ public static class Deployer {
 
     /// <summary>
     /// Flattens the child rows of <paramref name="table"/> declared as
-    /// <paramref name="child"/> into the child table's rows for deployment:
-    /// the child's rows of every parent row, in order, with the relation
-    /// columns (<see cref="YbindChild.To"/>) filled from the parent row's
-    /// relation columns (<see cref="YbindChild.From"/>).
+    /// <paramref name="childTable"/> into the child table's rows for
+    /// deployment: the child's rows of every parent row, in order, with the
+    /// relation columns (<see cref="YbindChild.To"/>) filled from the parent
+    /// row's relation columns (<see cref="YbindChild.From"/>).
     /// </summary>
     private static IReadOnlyList<DataTreeRow> FlattenChildRows(
         IReadOnlyList<TableRow> tableRows,
         YbindTable table,
-        YbindChild child) {
+        YbindChild childTable) {
         var parentFieldByColumn = table.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
-        var childFieldByColumn = child.TableDeclaration!.Fields
+        var childFieldByColumn = childTable.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
-        var rows = new List<DataTreeRow>();
-        foreach (var row in tableRows) {
-            var childRows = row.Children
-                .FirstOrDefault(c => c.Child == child)?.Rows;
-            if (childRows == null || childRows.Count == 0) {
+        var resultRows = new List<DataTreeRow>();
+        foreach (var parentRow in tableRows) {
+            if (!parentRow.ChildRows.TryGetValue(
+                childTable.Key,
+                out var childRows)) {
                 continue;
             }
             foreach (var childRow in childRows) {
                 var values = childRow.Values
                     .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-                for (var i = 0; i < child.To.Count; i++) {
-                    values[childFieldByColumn[child.To[i]].Name!] =
-                        row.Values[
-                            parentFieldByColumn[child.From[i]].Name!];
+                for (var i = 0; i < childTable.To.Count; i++) {
+                    values[childFieldByColumn[childTable.To[i]].Name!] =
+                        parentRow.Values[
+                            parentFieldByColumn[childTable.From[i]].Name!];
                 }
-                rows.Add(new DataTreeRow(values));
+                resultRows.Add(new DataTreeRow(values));
             }
         }
-        var pkFields = child.TableDeclaration!.PrimaryKeyFields.ToList();
+        var pkFields = childTable.PrimaryKeyFields.ToList();
         var pkNames = pkFields.Select(f => f.Name!).ToList();
-        rows.Sort((a, b) =>
+        resultRows.Sort((a, b) =>
             RowValueComparer.CompareDataTreeRows(a, b, pkNames));
-        return rows;
+        return resultRows;
     }
 }
