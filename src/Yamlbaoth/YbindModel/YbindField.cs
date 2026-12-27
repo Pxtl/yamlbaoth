@@ -29,9 +29,9 @@ public sealed record YbindField {
     /// </summary>
     public string? Type { get; init; }
     /// <summary>
-    /// Whether the column is nullable. When true, a missing value in the data
-    /// tree is treated as null. When false (default), a missing value is
-    /// treated as the C# default for the column's type.
+    /// Whether the column is nullable. When true (default), a null value is
+    /// allowed. When false, a null value violates the nullity constraint and
+    /// fails the deploy or export.
     /// </summary>
-    public bool Nullable { get; init; }
+    public bool Nullable { get; init; } = true;
 }

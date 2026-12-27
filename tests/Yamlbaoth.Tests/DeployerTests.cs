@@ -25,20 +25,24 @@ public class DeployerTests {
             cmd.ExecuteNonQuery();
         }
 
-        public void InsertRow(int id, string label) {
+        public void InsertRow(int id, string? label) {
             using var conn = new SqliteConnection($"Data Source={DbPath}");
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
                 "INSERT INTO main.items (id, label) VALUES ($id, $label)";
             cmd.Parameters.AddWithValue("$id", id);
-            cmd.Parameters.AddWithValue("$label", label);
+            cmd.Parameters.AddWithValue(
+                "$label", label is null ? (object)DBNull.Value : label);
             cmd.ExecuteNonQuery();
         }
 
-        public void WriteYbind(string doInsert = "true",
+        public void WriteYbind(
+            string doInsert = "true",
             string doUpdate = "true",
-            string doDelete = "true") {
+            string doDelete = "true",
+            string? labelType = null,
+            string? labelNullable = null) {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
                 + "data-tree-directory-path: data\n"
@@ -56,6 +60,12 @@ public class DeployerTests {
                 + "            is-primary: true\n"
                 + "          - name: label\n"
                 + "            column: label\n"
+                + (labelType is null
+                    ? ""
+                    : $"            type: {labelType}\n")
+                + (labelNullable is null
+                    ? ""
+                    : $"            nullable: {labelNullable}\n")
                 + "database:\n"
                 + "  provider: sqlite\n"
                 + $"  connection-string: \"Data Source={DbPath}\"\n"
@@ -435,5 +445,56 @@ public class DeployerTests {
         result.Tables[0].Inserts.Should().Be(1);
         result.Tables[1].TableName.Should().Be("seed");
         result.Tables[1].Inserts.Should().Be(1);
+    }
+
+    [Fact]
+    public void Deploy_TypeConstraintSatisfied_DoesNotThrow() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelType: "text");
+        fx.WriteData("- id: 1\n  label: \"alpha\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Deploy_TypeConstraintViolated_Throws() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelType: "integer");
+        fx.WriteData("- id: 1\n  label: \"not-a-number\"\n");
+
+        var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*label*declared as 'integer'*");
+    }
+
+    [Fact]
+    public void Deploy_NullableTrue_NullValue_DoesNotThrow() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelNullable: "true");
+        fx.WriteData("- id: 1\n  label: null\n");
+
+        Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        fx.ReadDb().Should().ContainSingle()
+            .Which.Label.Should().BeNull();
+    }
+
+    [Fact]
+    public void Deploy_NullityConstraintViolated_Throws() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelNullable: "false");
+        fx.WriteData("- id: 1\n  label: null\n");
+
+        var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*label*not nullable*");
     }
 }

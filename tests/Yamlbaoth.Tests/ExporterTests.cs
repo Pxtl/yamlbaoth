@@ -26,18 +26,21 @@ public class ExporterTests {
             cmd.ExecuteNonQuery();
         }
 
-        public void InsertRow(int id, string label) {
+        public void InsertRow(int id, string? label) {
             using var conn = new SqliteConnection($"Data Source={DbPath}");
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
                 "INSERT INTO main.items (id, label) VALUES ($id, $label)";
             cmd.Parameters.AddWithValue("$id", id);
-            cmd.Parameters.AddWithValue("$label", label);
+            cmd.Parameters.AddWithValue(
+                "$label", label is null ? (object)DBNull.Value : label);
             cmd.ExecuteNonQuery();
         }
 
-        public void WriteYbind() {
+        public void WriteYbind(
+            string? labelType = null,
+            string? labelNullable = null) {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
                 + "data-tree-directory-path: data\n"
@@ -55,6 +58,12 @@ public class ExporterTests {
                 + "            is-primary: true\n"
                 + "          - name: label\n"
                 + "            column: label\n"
+                + (labelType is null
+                    ? ""
+                    : $"            type: {labelType}\n")
+                + (labelNullable is null
+                    ? ""
+                    : $"            nullable: {labelNullable}\n")
                 + "database:\n"
                 + "  provider: sqlite\n"
                 + $"  connection-string: \"Data Source={DbPath}\"\n"
@@ -192,5 +201,55 @@ public class ExporterTests {
         File.Exists(seedFile).Should().BeTrue();
         File.ReadAllText(baseFile).Should().Contain("'b'");
         File.ReadAllText(seedFile).Should().Contain("'s'");
+    }
+
+    [Fact]
+    public void Export_TypeConstraintSatisfied_DoesNotThrow() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.WriteYbind(labelType: "text");
+
+        Exporter.Export(Ybind.Build(fx.YbindPath));
+
+        File.Exists(fx.DataPath).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Export_TypeConstraintViolated_Throws() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.WriteYbind(labelType: "integer");
+
+        var action = () => Exporter.Export(Ybind.Build(fx.YbindPath));
+
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*label*declared as 'integer'*");
+    }
+
+    [Fact]
+    public void Export_NullableTrue_NullValue_DoesNotThrow() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, null);
+        fx.WriteYbind(labelNullable: "true");
+
+        Exporter.Export(Ybind.Build(fx.YbindPath));
+
+        File.Exists(fx.DataPath).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Export_NullityConstraintViolated_Throws() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, null);
+        fx.WriteYbind(labelNullable: "false");
+
+        var action = () => Exporter.Export(Ybind.Build(fx.YbindPath));
+
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*label*not nullable*");
     }
 }

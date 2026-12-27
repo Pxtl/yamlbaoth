@@ -119,6 +119,10 @@ public static class Deployer {
         }
         var fields = table.Fields.Where(f => !f.DoIgnore).ToList();
         AddAutoColumns(ybdsRows, table, fields);
+        foreach (var row in ybdsRows) {
+            ConstraintValidator.ValidateRow(
+                table.Table, fields, row.Values);
+        }
         var dbColumns = new HashSet<string>(
             db.GetColumns(table.Table),
             StringComparer.Ordinal);

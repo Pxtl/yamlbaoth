@@ -585,7 +585,7 @@ public class YbindParserTests {
         var file = Parse(yaml);
         var table = file.Layers[0].Tables[0];
         table.Fields[1].Type.Should().Be("text");
-        table.Fields[1].Nullable.Should().BeFalse();
+        table.Fields[1].Nullable.Should().BeTrue();
     }
 
     [Fact]
