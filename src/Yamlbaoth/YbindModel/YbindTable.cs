@@ -5,7 +5,12 @@ namespace Yamlbaoth.YbindModel;
 /// <summary>
 /// A database table declaration within a <see cref="YbindLayer"/>.
 /// </summary>
-public sealed record YbindTable {
+/// <remarks>
+/// <see cref="YbindChild"/> is a table that is declared as a child of
+/// another table, so it is a subclass of this record and shares all of
+/// these members; a child adds only its <c>Relation</c>.
+/// </remarks>
+public record YbindTable {
     /// <summary>
     /// The fully-qualified table reference, in <c>schema.tablename</c> form.
     /// </summary>
@@ -30,6 +35,11 @@ public sealed record YbindTable {
     /// The table's column declarations, in declared order.
     /// </summary>
     public IList<YbindField> Fields { get; init; } = new List<YbindField>();
+    /// <summary>
+    /// The table's child-table declarations, in declared order.
+    /// </summary>
+    public IList<YbindChild> Children { get; init; } =
+        new List<YbindChild>();
     /// <summary>
     /// The table's primary-key fields, in declared order. Computed; not read
     /// from the ybind file.

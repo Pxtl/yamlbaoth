@@ -87,9 +87,9 @@ public static class RowValueComparer {
     /// <see cref="Compare"/> per field. Reused wherever rows must be ordered by
     /// primary key.
     /// </summary>
-    public static int CompareDataTreeRows(
-        DataTreeRow left,
-        DataTreeRow right,
+    public static int CompareRows(
+        TableRow left,
+        TableRow right,
         IReadOnlyList<string> primaryKeys) {
         foreach (var pk in primaryKeys) {
             var cmp = Compare(left[pk], right[pk]);

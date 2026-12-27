@@ -40,8 +40,10 @@ public static class Deployer {
                     var dataTreePath = Path.Combine(
                         layerPath,
                         table.Name! + DataTreeReader.FileExtension);
-                    reports.Add(
-                        DeployTable(db, table, dataTreePath, isDryRun));
+                    var tableRows = DataTreeReader.ReadDatasetFile(
+                        dataTreePath,
+                        table);
+                    DeployLevel(db, table, tableRows, isDryRun, reports);
                 }
             }
             if (!isDryRun) {
@@ -52,6 +54,27 @@ public static class Deployer {
             throw;
         }
         return new DeployResult(reports);
+    }
+
+    /// <summary>
+    /// Deploys <paramref name="rows"/> of <paramref name="table"/> and,
+    /// recursively, the flattened child rows of every level beneath it.
+    /// </summary>
+    private static void DeployLevel(
+        SqliteDatabase db,
+        YbindTable table,
+        IReadOnlyList<TableRow> rows,
+        bool isDryRun,
+        List<TableDeployReport> reports) {
+        reports.Add(DeployTable(db, table, rows, isDryRun));
+        foreach (var child in table.Children) {
+            DeployLevel(
+                db,
+                child,
+                FlattenChildRows(rows, table, child),
+                isDryRun,
+                reports);
+        }
     }
 
     /// <summary>
@@ -88,7 +111,7 @@ public static class Deployer {
     private static TableDeployReport DeployTable(
         SqliteDatabase db,
         YbindTable table,
-        string dataTreePath,
+        IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun) {
         if (!db.TableExists(table.Table)) {
             throw new YamlbaothException(
@@ -106,14 +129,13 @@ public static class Deployer {
             }
         }
 
-        var ybdsRows = DataTreeReader.ReadDatasetFile(dataTreePath, table);
         var dbRows = db.ReadTable(
             table.Table,
             fields.Select(f => f.Column).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column).ToList());
 
         var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromDataTreeRow(row, table),
+            row => PkKey.FromTableRow(row, table),
             row => row);
         var dbMap = dbRows.ToDictionary(
             row => PkKey.FromDatabaseRow(row, table),
@@ -121,8 +143,8 @@ public static class Deployer {
 
         // do-insert / do-update / do-delete are silent skips: when a flag is
         // false the affected rows are simply left alone.
-        var toInsert = new List<DataTreeRow>();
-        var toUpdate = new List<(DataTreeRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
+        var toInsert = new List<TableRow>();
+        var toUpdate = new List<(TableRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
         foreach (var entry in ybdsMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {
@@ -190,7 +212,7 @@ public static class Deployer {
     }
 
     private static bool RowDiffers(
-        DataTreeRow ybdsRow,
+        TableRow ybdsRow,
         IReadOnlyDictionary<string, object?> dbRow,
         IReadOnlyList<YbindField> fields) {
         foreach (var field in fields) {
@@ -201,5 +223,48 @@ public static class Deployer {
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Flattens the child rows of <paramref name="table"/> declared as
+    /// <paramref name="childTable"/> into the child table's rows for
+    /// deployment: the child's rows of every parent row, in order, with the
+    /// relation columns (<see cref="YbindChild.To"/>) filled from the parent
+    /// row's relation columns (<see cref="YbindChild.From"/>).
+    /// </summary>
+    private static IReadOnlyList<TableRow> FlattenChildRows(
+        IReadOnlyList<TableRow> tableRows,
+        YbindTable table,
+        YbindChild childTable) {
+        var parentFieldByColumn = table.Fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column);
+        var childFieldByColumn = childTable.Fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column);
+        var resultRows = new List<TableRow>();
+        foreach (var parentRow in tableRows) {
+            if (!parentRow.ChildRows.TryGetValue(
+                childTable.Key,
+                out var childRows)) {
+                continue;
+            }
+            foreach (var childRow in childRows) {
+                var values = childRow.Values.ToDictionary(
+                    kvp => kvp.Key,
+                    kvp => kvp.Value);
+                for (var i = 0; i < childTable.To.Count; i++) {
+                    values[childFieldByColumn[childTable.To[i]].Name!] =
+                        parentRow.Values[
+                            parentFieldByColumn[childTable.From[i]].Name!];
+                }
+                resultRows.Add(new TableRow(values, childRow.ChildRows));
+            }
+        }
+        var pkFields = childTable.PrimaryKeyFields.ToList();
+        var pkNames = pkFields.Select(f => f.Name!).ToList();
+        resultRows.Sort((a, b) =>
+            RowValueComparer.CompareRows(a, b, pkNames));
+        return resultRows;
     }
 }

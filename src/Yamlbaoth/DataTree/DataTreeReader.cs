@@ -19,10 +19,14 @@ public static class DataTreeReader {
     /// Reads the dataset at <paramref name="path"/> for <paramref name="table"/>.
     /// The file must exist; an empty file is an empty table.
     /// </summary>
-    public static IReadOnlyList<DataTreeRow> ReadDatasetFile(string path, YbindTable table) {
+    public static IReadOnlyList<TableRow> ReadDatasetFile(
+        string path,
+        YbindTable table
+    ) {
         if (!File.Exists(path)) {
             throw new YamlbaothException(
-                $"no dataset file for table '{table.Name}' at '{path}'");
+                $"no dataset file for table '{table.Name}' at '{path}'"
+            );
         }
         string text;
         using (var fileReader = new StreamReader(path)) {
@@ -34,42 +38,156 @@ public static class DataTreeReader {
         var root = stream.Documents.Count == 0 ? null : stream.Documents[0].RootNode;
         if (root is null
             || (root is YamlScalarNode emptyScalar && emptyScalar.Value == "")) {
-            return Array.Empty<DataTreeRow>();
+            return Array.Empty<TableRow>();
         }
         if (!(root is YamlSequenceNode seq)) {
             throw Fail(
                 root,
-                $"dataset file for table '{table.Name}' must be a list of rows");
+                $"dataset file for table '{table.Name}' must be a list of rows"
+            );
         }
 
-        var rows = new List<DataTreeRow>();
+        var rows = new List<TableRow>();
         foreach (var child in seq.Children) {
-            rows.Add(ParseRow(child, table));
+            rows.Add(ParseRow(child, table, parent: null));
         }
         SortRows(rows, table);
-        ValidateUniqueKeys(rows, table);
+        ValidateUniqueKeys(
+            rows,
+            table,
+            table.PrimaryKeyFields.Select(f => f.Name!).ToList()
+        );
         return rows;
     }
 
-    private static DataTreeRow ParseRow(YamlNode node, YbindTable table) {
+    /// <summary>
+    /// Parses one row of <paramref name="table"/> (any depth in the data tree).
+    /// The row's nested children are parsed recursively, so the data tree is
+    /// n-level. When <paramref name="parent"/> is set, the child's relation
+    /// columns (its <see cref="YbindChild.To"/> columns) are implied from the
+    /// parent row and are not read from the file.
+    /// </summary>
+    private static TableRow ParseRow(
+        YamlNode node,
+        YbindTable table,
+        YbindTable? parent
+    ) {
+        var impliedFieldNames = ImpliedFieldNames(table, parent);
+        var context = parent is null
+            ? $"a row of table '{table.Name}'"
+            : $"a row of child '{((YbindChild)table).Key}' of table '{parent!.Name}'";
         if (!(node is YamlMappingNode rowNode)) {
-            throw Fail(node, $"a row of table '{table.Name}' must be a mapping of fields");
+            throw Fail(node, $"{context} must be a mapping of fields");
         }
+        var childFields = table.Fields
+            .Where(f => !f.DoIgnore && !impliedFieldNames.Contains(f.Name!))
+            .ToList();
+        var childByKey = table.Children.ToDictionary(c => c.Key!);
         var knownFieldNames = new HashSet<string>(
-            table.Fields.Where(f => !f.DoIgnore).Select(f => f.Name));
-        var values = new Dictionary<string, object?>();
-        foreach (var entry in IterateEntries(rowNode, knownFieldNames, table)) {
-            values[entry.Key] = ParseScalar(entry.Value, entry.Key, table);
+            childFields.Select(f => f.Name!)
+        );
+        foreach (var key in childByKey.Keys) {
+            knownFieldNames.Add(key);
         }
-        foreach (var pk in table.PrimaryKeyFields) {
-            if (!values.ContainsKey(pk.Name) || values[pk.Name] is null) {
+        var values = new Dictionary<string, object?>();
+        var childNodes = new List<(string Key, YamlNode Node)>();
+        foreach (var entry in rowNode.Children) {
+            var keyNode = entry.Key;
+            var key = keyNode is YamlScalarNode keyScalar && keyScalar.Value is not null
+                ? keyScalar.Value
+                : throw Fail(keyNode, $"expected a field name in {context}");
+            if (impliedFieldNames.Contains(key)) {
                 throw Fail(
-                    rowNode,
-                    $"a row of table '{table.Name}' is missing its primary key column "
-                    + $"'{pk.Name}'");
+                    keyNode,
+                    $"{context}: column '{key}' is implied from the parent row and "
+                    + "must not be declared"
+                );
+            }
+            if (childByKey.TryGetValue(key, out var child)) {
+                childNodes.Add((key, entry.Value));
+            } else if (knownFieldNames.Contains(key)) {
+                values[key] = ParseScalar(entry.Value, key, table);
+            } else {
+                throw Fail(keyNode, $"unknown field '{key}' in {context}");
             }
         }
-        return new DataTreeRow(values);
+        var pkNames = table.PrimaryKeyFields
+            .Where(f => !impliedFieldNames.Contains(f.Name!))
+            .Select(f => f.Name!)
+            .ToList();
+        foreach (var name in pkNames) {
+            if (!values.ContainsKey(name) || values[name] is null) {
+                throw Fail(
+                    rowNode,
+                    $"{context} is missing its primary key column '{name}'"
+                );
+            }
+        }
+        var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
+        foreach (var (key, childNode) in childNodes) {
+            childRows[key] = ParseChildRows(childNode, childByKey[key], table, values);
+        }
+        return new TableRow(values, childRows);
+    }
+
+    /// <summary>
+    /// Parses the children of a parent row, validating the relation columns
+    /// and sorting the rows by the child's primary key (excluding the implied
+    /// relation columns).
+    /// </summary>
+    private static IReadOnlyList<TableRow> ParseChildRows(
+        YamlNode node,
+        YbindChild child,
+        YbindTable parent,
+        IReadOnlyDictionary<string, object?> parentValues
+    ) {
+        var context = $"child '{child.Key}' of table '{parent.Name}'";
+        if (!(node is YamlSequenceNode seq)) {
+            throw Fail(node, $"expected '{context}' to be a list of rows");
+        }
+        foreach (var column in child.From) {
+            var field = parent.Fields.First(f => f.Column == column);
+            var value = parentValues.TryGetValue(field.Name, out var v) ? v : null;
+            if (value is null) {
+                throw Fail(
+                    seq,
+                    $"a row of table '{parent.Name}' declares {child.Key} children but "
+                    + $"'{field.Name}' (its '{child.Key}' relation column) is null"
+                );
+            }
+        }
+        var impliedFieldNames = ImpliedFieldNames(child, parent);
+        var rows = new List<TableRow>();
+        foreach (var entry in seq.Children) {
+            rows.Add(ParseRow(entry, child, parent));
+        }
+        var pkNames = child.PrimaryKeyFields
+            .Where(f => !impliedFieldNames.Contains(f.Name!))
+            .Select(f => f.Name!)
+            .ToList();
+        rows.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkNames));
+        ValidateChildUniqueKeys(rows, child, parent, pkNames);
+        return rows;
+    }
+
+    /// <summary>
+    /// The field names of the child's relation columns (its
+    /// <see cref="YbindChild.To"/> columns), which are implied from the parent
+    /// row and absent from the child rows in the data tree.
+    /// </summary>
+    private static HashSet<string> ImpliedFieldNames(
+        YbindTable table,
+        YbindTable? parent
+    ) {
+        if (parent is null) {
+            return new HashSet<string>();
+        }
+        var to = ((YbindChild)table).To;
+        var names = table.Fields
+            .Where(f => to.Contains(f.Column))
+            .Select(f => f.Name!)
+            .ToList();
+        return new HashSet<string>(names);
     }
 
     /// <summary>
@@ -88,12 +206,14 @@ public static class DataTreeReader {
     private static object? ParseScalar(
         YamlNode node,
         string fieldName,
-        YbindTable table) {
+        YbindTable table
+    ) {
         if (!(node is YamlScalarNode scalar)) {
             throw Fail(
                 node,
                 $"field '{fieldName}' of table '{table.Name}' must be a scalar value, "
-                + "not a list or mapping");
+                + "not a list or mapping"
+            );
         }
         if (scalar.Style is ScalarStyle.SingleQuoted or ScalarStyle.DoubleQuoted) {
             return scalar.Value;
@@ -177,20 +297,22 @@ public static class DataTreeReader {
     /// Sorts <paramref name="rows"/> in place by the table's primary key
     /// columns, ascending.
     /// </summary>
-    public static void SortRows(List<DataTreeRow> rows, YbindTable table) {
-        var pkNames = table.PrimaryKeyFields.Select(f => f.Name).ToList();
-        rows.Sort((a, b) => RowValueComparer.CompareDataTreeRows(a, b, pkNames));
+    public static void SortRows(List<TableRow> rows, YbindTable table) {
+        var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
+        rows.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkNames));
     }
 
     private static void ValidateUniqueKeys(
-        IReadOnlyList<DataTreeRow> rows,
-        YbindTable table) {
+        IReadOnlyList<TableRow> rows,
+        YbindTable table,
+        IReadOnlyList<string> pkNames
+    ) {
         for (var i = 1; i < rows.Count; i++) {
             var a = rows[i - 1];
             var b = rows[i];
             var duplicate = true;
-            foreach (var pk in table.PrimaryKeyFields) {
-                if (!RowValueComparer.ValuesEqual(a[pk.Name], b[pk.Name])) {
+            foreach (var name in pkNames) {
+                if (!RowValueComparer.ValuesEqual(a[name], b[name])) {
                     duplicate = false;
                     break;
                 }
@@ -198,32 +320,42 @@ public static class DataTreeReader {
             if (duplicate) {
                 var keys = string.Join(
                     ", ",
-                    table.PrimaryKeyFields.Select(f => $"{f.Name}: {b[f.Name]}"));
+                    pkNames.Select(n => $"{n}: {b[n]}")
+                );
                 throw new YamlbaothException(
                     $"table '{table.Name}' declares the same primary key ({keys}) "
-                    + "more than once in its dataset file");
+                    + "more than once in its dataset file"
+                );
+            }
+        }
+    }
+
+    private static void ValidateChildUniqueKeys(
+        IReadOnlyList<TableRow> rows,
+        YbindChild child,
+        YbindTable parent,
+        IReadOnlyList<string> pkNames
+    ) {
+        for (var i = 1; i < rows.Count; i++) {
+            var a = rows[i - 1];
+            var b = rows[i];
+            var duplicate = true;
+            foreach (var name in pkNames) {
+                if (!RowValueComparer.ValuesEqual(a[name], b[name])) {
+                    duplicate = false;
+                    break;
+                }
+            }
+            if (duplicate) {
+                throw new YamlbaothException(
+                    $"child '{child.Key}' of table '{parent.Name}' declares the same "
+                    + "primary key more than once under one row"
+                );
             }
         }
     }
 
     // MARK: - node helpers
-
-    private static IEnumerable<KeyValuePair<string, YamlNode>> IterateEntries(
-        YamlMappingNode rowNode,
-        ISet<string> knownFieldNames,
-        YbindTable table) {
-        foreach (var entry in rowNode.Children) {
-            var keyNode = entry.Key;
-            var valueNode = entry.Value;
-            var key = keyNode is YamlScalarNode keyScalar && keyScalar.Value is not null
-                ? keyScalar.Value
-                : throw Fail(keyNode, $"expected a field name in a row of table '{table.Name}'");
-            if (!knownFieldNames.Contains(key)) {
-                throw Fail(keyNode, $"unknown field '{key}' in a row of table '{table.Name}'");
-            }
-            yield return new KeyValuePair<string, YamlNode>(key, valueNode);
-        }
-    }
 
     private static YamlbaothException Fail(YamlNode node, string message)
         => new($"dataset line {node.Start.Line + 1}: {message}");
