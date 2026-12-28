@@ -153,6 +153,28 @@ public class DeployerTests {
     }
 
     [Fact]
+    public void Deploy_BulkUpdatesMultipleRows() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "stale-a");
+        fx.InsertRow(2, "stale-b");
+        fx.InsertRow(3, "stale-c");
+        fx.WriteYbind();
+        fx.WriteData(ThreeRows);
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(0);
+        result.Tables[0].Updates.Should().Be(3);
+        result.Tables[0].Deletes.Should().Be(0);
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "beta"),
+            (Id: 3L, Label: "gamma"),
+        });
+    }
+
+    [Fact]
     public void Deploy_DeletesExtraRows() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");

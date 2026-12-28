@@ -14,11 +14,13 @@ public static class DatabaseFactory {
     /// Thrown when the provider is not supported.
     /// </exception>
     public static IDatabase Create(YbindDatabase database) {
-        return database.Provider switch {
-            "sqlite" => SqliteConnectionFactory.Instance
+        var provider = database.Provider
+            ?? throw new YamlbaothException("missing database provider");
+        return provider switch {
+            DatabaseProvider.Sqlite => SqliteConnectionFactory.Instance
                 .Connect(database.ConnectionString),
             _ => throw new YamlbaothException(
-                $"unsupported database provider '{database.Provider}'"),
+                $"unsupported database provider '{provider}'"),
         };
     }
 }

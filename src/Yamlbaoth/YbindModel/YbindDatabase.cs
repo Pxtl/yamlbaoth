@@ -5,9 +5,10 @@ namespace Yamlbaoth.YbindModel;
 /// </summary>
 public sealed record YbindDatabase {
     /// <summary>
-    /// The database-provider name (only "sqlite" for now).
+    /// The database provider (only <see cref="DatabaseProvider.Sqlite"/>
+    /// is supported for now).
     /// </summary>
-    public string? Provider { get; init; }
+    public DatabaseProvider? Provider { get; init; }
     /// <summary>
     /// The database connection string. The raw value when parsed; the resolved
     /// value (relative data source made absolute) once the ybind is built.

@@ -176,22 +176,24 @@ public static class Deployer {
                             .ToList())
                         .ToList());
             }
-            foreach (var (ybdsRow, dbRow) in toUpdate) {
-                var changed = fields
-                    .Where(f => f.IsPrimary != true)
-                    .Where(f => !RowValueComparer.ValuesEqual(
-                        ybdsRow[f.Name],
-                        dbRow[f.Column]))
-                    .Select(f => new ColumnValue(f.Column, ybdsRow[f.Name]))
-                    .ToList();
-                if (changed.Count > 0) {
-                    db.UpdateRow(
-                        table.Table,
-                        changed,
-                        table.PrimaryKeyFields
-                            .Select(f => new ColumnValue(f.Column, ybdsRow[f.Name]))
-                            .ToList());
-                }
+            if (toUpdate.Count > 0) {
+                var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
+                db.BulkUpdate(
+                    table.Table,
+                    table.PrimaryKeyFields.Select(f => f.Column).ToList(),
+                    nonPrimary.Select(f => f.Column).ToList(),
+                    toUpdate
+                        .Select(entry => {
+                            var values = new List<object?>();
+                            foreach (var pk in table.PrimaryKeyFields) {
+                                values.Add(entry.Ybds[pk.Name]);
+                            }
+                            foreach (var f in nonPrimary) {
+                                values.Add(entry.Ybds[f.Name]);
+                            }
+                            return values;
+                        })
+                        .ToList());
             }
             if (toDelete.Count > 0) {
                 db.BulkDelete(

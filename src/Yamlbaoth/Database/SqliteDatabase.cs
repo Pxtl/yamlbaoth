@@ -136,6 +136,57 @@ public sealed class SqliteDatabase : IDatabase {
     }
 
     /// <summary>
+    /// Updates the named columns of the given rows (matched by primary key)
+    /// with a single statement (bulk update). Each row's values are in the
+    /// order of the primary keys followed by the columns.
+    /// </summary>
+    public void BulkUpdate(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        if (rows.Count == 0) {
+            return;
+        }
+        var valueColumns = new List<string>(primaryKeys.Count + columns.Count);
+        foreach (var pk in primaryKeys) {
+            valueColumns.Add(QuoteIdentifier(pk));
+        }
+        foreach (var column in columns) {
+            valueColumns.Add(QuoteIdentifier(column));
+        }
+        var rowBlocks = new List<string>(rows.Count);
+        var parameters = new List<SqliteParameter>();
+        var paramIndex = 0;
+        foreach (var row in rows) {
+            var placeholders = new List<string>(row.Count);
+            for (var i = 0; i < row.Count; i++) {
+                var name = $"@p{paramIndex++}";
+                placeholders.Add(name);
+                parameters.Add(new SqliteParameter(
+                    name, row[i] ?? DBNull.Value));
+            }
+            rowBlocks.Add($"({string.Join(", ", placeholders)})");
+        }
+        var sets = columns
+            .Select(c => $"{QuoteIdentifier(c)} = v.{QuoteIdentifier(c)}")
+            .ToList();
+        var where = primaryKeys
+            .Select(pk => $"t.{QuoteIdentifier(pk)} = v.{QuoteIdentifier(pk)}")
+            .ToList();
+        // SQLite 3.46 does not support a column list on an inline derived
+        // table (e.g. "FROM (VALUES ...) AS v (id, name)"), so the values are
+        // named via a CTE, which does support a column list.
+        var sql = $"WITH v ({string.Join(", ", valueColumns)}) AS (VALUES"
+            + $"\n{string.Join(",\n", rowBlocks)})"
+            + $"\nUPDATE {QuoteTableReference(tableReference)} AS t"
+            + $"\nSET {string.Join(", ", sets)}"
+            + $"\nFROM v"
+            + $"\nWHERE {string.Join(" AND ", where)}";
+        Execute(sql, parameters);
+    }
+
+    /// <summary>
     /// Deletes a set of rows (by primary key) with a single statement (bulk
     /// delete).
     /// </summary>

@@ -41,6 +41,17 @@ public interface IDatabase : IDisposable {
         IReadOnlyList<ColumnValue> primaryKeys);
 
     /// <summary>
+    /// Updates the named columns of the given rows (matched by primary key)
+    /// with a single statement (bulk update). Each row's values are in the
+    /// order of the primary keys followed by the columns.
+    /// </summary>
+    void BulkUpdate(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<IReadOnlyList<object?>> rows);
+
+    /// <summary>
     /// Deletes the rows with the given primary-key values.
     /// </summary>
     void BulkDelete(
