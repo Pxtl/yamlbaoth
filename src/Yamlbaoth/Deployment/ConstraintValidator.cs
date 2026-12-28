@@ -8,17 +8,18 @@ namespace Yamlbaoth.Deployment;
 /// </summary>
 internal static class ConstraintValidator {
     /// <summary>
-    /// The runtime CLR type each declared column type maps to. Both SQLite and
+    /// The runtime CLR type a declared column type maps to, or null for
+    /// <see cref="ColumnType.Variant"/> (no type constraint). Both SQLite and
     /// the data-tree reader surface values with these runtime types.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, Type> Types =
-        new Dictionary<string, Type> {
-            ["text"] = typeof(string),
-            ["integer"] = typeof(long),
-            ["real"] = typeof(double),
-            ["boolean"] = typeof(bool),
-            ["blob"] = typeof(byte[]),
-        };
+    private static Type? ClrType(ColumnType type) => type switch {
+        ColumnType.Nvarchar => typeof(string),
+        ColumnType.Integer => typeof(long),
+        ColumnType.Double => typeof(double),
+        ColumnType.Boolean => typeof(bool),
+        ColumnType.Blob => typeof(byte[]),
+        _ => null,
+    };
 
     /// <summary>
     /// Validates the <paramref name="values"/> of one row of
@@ -40,13 +41,13 @@ internal static class ConstraintValidator {
                 }
                 continue;
             }
-            if (field.Type is not null
-                && Types.TryGetValue(field.Type, out var expected)
-                && !expected.IsInstanceOfType(value)) {
+            var expected = ClrType(field.Type);
+            if (expected is not null && !expected.IsInstanceOfType(value)) {
                 throw new YamlbaothException(
                     $"value of field '{field.Name}' of table '{table}' is of "
                     + $"type {value.GetType().Name}, but the column is "
-                    + $"declared as '{field.Type}'");
+                    + $"declared as '{field.Type.ToString().ToLowerInvariant()}'"
+                    );
             }
         }
     }

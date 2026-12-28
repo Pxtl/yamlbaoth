@@ -208,7 +208,7 @@ public class ExporterTests {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
         fx.InsertRow(1, "alpha");
-        fx.WriteYbind(labelType: "text");
+        fx.WriteYbind(labelType: "nvarchar");
 
         Exporter.Export(Ybind.Build(fx.YbindPath));
 

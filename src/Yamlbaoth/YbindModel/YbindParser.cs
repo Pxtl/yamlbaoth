@@ -247,12 +247,6 @@ public static partial class YbindParser {
                             $"field '{field.Name}' cannot be both " +
                             "is-primary and do-ignore");
                     }
-                    if (field.Type is not null
-                        && !IsValidColumnType(field.Type)) {
-                        throw new YamlbaothException(
-                            $"field '{field.Name}' has an unknown column "
-                            + $"type '{field.Type}'");
-                    }
                 }
                 if (table.PrimaryKeyFields.Count == 0) {
                     throw new YamlbaothException(
@@ -262,9 +256,6 @@ public static partial class YbindParser {
             }
         }
     }
-
-    private static bool IsValidColumnType(string type)
-        => type is "text" or "integer" or "real" or "boolean" or "blob";
 
     /// <summary>
     /// Validates that the layer dependency graph is acyclic.

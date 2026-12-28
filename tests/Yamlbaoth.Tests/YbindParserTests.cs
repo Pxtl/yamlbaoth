@@ -581,10 +581,10 @@ public class YbindParserTests {
         var yaml = Valid.Replace(
             "            column: name\n",
             "            column: name\n"
-            + "            type: text\n");
+            + "            type: nvarchar\n");
         var file = Parse(yaml);
         var table = file.Layers[0].Tables[0];
-        table.Fields[1].Type.Should().Be("text");
+        table.Fields[1].Type.Should().Be(ColumnType.Nvarchar);
         table.Fields[1].Nullable.Should().BeTrue();
     }
 

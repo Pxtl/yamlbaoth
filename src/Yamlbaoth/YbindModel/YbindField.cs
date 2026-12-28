@@ -23,11 +23,10 @@ public sealed record YbindField {
     /// </summary>
     public bool DoIgnore { get; init; }
     /// <summary>
-    /// The declared column data type (e.g. "text", "integer", "real",
-    /// "boolean", "blob"). When null, the type is inferred from the database
-    /// or from the value.
+    /// The declared column data type. <see cref="ColumnType.Variant"/>
+    /// (the default) means no type constraint.
     /// </summary>
-    public string? Type { get; init; }
+    public ColumnType Type { get; init; }
     /// <summary>
     /// Whether the column is nullable. When true (default), a null value is
     /// allowed. When false, a null value violates the nullity constraint and

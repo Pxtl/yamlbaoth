@@ -451,7 +451,7 @@ public class DeployerTests {
     public void Deploy_TypeConstraintSatisfied_DoesNotThrow() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
-        fx.WriteYbind(labelType: "text");
+        fx.WriteYbind(labelType: "nvarchar");
         fx.WriteData("- id: 1\n  label: \"alpha\"\n");
 
         var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
