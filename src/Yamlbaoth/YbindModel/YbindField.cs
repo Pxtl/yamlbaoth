@@ -22,4 +22,15 @@ public sealed record YbindField {
     /// When true, this field is entirely excluded from deploy and export.
     /// </summary>
     public bool DoIgnore { get; init; }
+    /// <summary>
+    /// The declared column data type. <see cref="ColumnType.Any"/>
+    /// (the default) means no type constraint.
+    /// </summary>
+    public ColumnType Type { get; init; }
+    /// <summary>
+    /// Whether the column is nullable. When true (default), a null value is
+    /// allowed. When false, a null value violates the nullity constraint and
+    /// fails the deploy or export.
+    /// </summary>
+    public bool Nullable { get; init; } = true;
 }

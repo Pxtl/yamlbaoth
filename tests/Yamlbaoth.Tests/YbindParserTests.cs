@@ -575,4 +575,49 @@ public class YbindParserTests {
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*more than once*");
     }
+
+    [Fact]
+    public void ParseText_FieldWithType_Parses() {
+        var yaml = Valid.Replace(
+            "            column: name\n",
+            "            column: name\n"
+            + "            type: string\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.Fields[1].Type.Should().Be(ColumnType.String);
+        table.Fields[1].Nullable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ParseText_FieldWithUuidType_Parses() {
+        var yaml = Valid.Replace(
+            "            column: name\n",
+            "            column: name\n"
+            + "            type: uuid\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.Fields[1].Type.Should().Be(ColumnType.Uuid);
+    }
+
+    [Fact]
+    public void ParseText_FieldWithInvalidType_Throws() {
+        var yaml = Valid.Replace(
+            "            column: name\n",
+            "            column: name\n"
+            + "            type: bogus\n");
+        var action = () => Parse(yaml);
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*'bogus'*");
+    }
+
+    [Fact]
+    public void ParseText_FieldWithNullable_Parses() {
+        var yaml = Valid.Replace(
+            "            column: name\n",
+            "            column: name\n"
+            + "            nullable: true\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.Fields[1].Nullable.Should().BeTrue();
+    }
 }

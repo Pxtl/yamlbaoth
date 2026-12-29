@@ -196,10 +196,14 @@ public static class Exporter {
             table.Table,
             fields.Select(f => f.Column).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column).ToList());
-        return dbRows
+        var result = dbRows
             .Select(dbRow => fields.ToDictionary(
                 f => f.Name!, f => dbRow[f.Column!]))
             .ToList();
+        foreach (var row in result) {
+            ConstraintValidator.ValidateRow(table.Table, fields, row);
+        }
+        return result;
     }
 
     /// <summary>
