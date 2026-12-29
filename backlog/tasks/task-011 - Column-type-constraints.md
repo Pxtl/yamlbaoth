@@ -25,5 +25,4 @@ This also will help inform sorting when the column must be sorted in-memory if t
 - [ ] #1 build succeeds without warnings
 - [ ] #2 automated test coverage of new functionality
 - [ ] #3 automated tests pass
-- [ ] #4 committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->

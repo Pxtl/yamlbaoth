@@ -31,5 +31,4 @@ When deploying, yamlbaoth will iterate across all dataset files containing child
 - [ ] build succeeds without warnings
 - [ ] automated test coverage of new functionality
 - [ ] automated tests pass
-- [ ] committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->

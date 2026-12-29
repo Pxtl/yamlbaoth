@@ -23,5 +23,4 @@ Layers are pretty well described in the readme already.
 - [ ] #1 build succeeds without warnings
 - [ ] #2 automated test coverage of new functionality
 - [ ] #3 automated tests pass
-- [ ] #4 committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->

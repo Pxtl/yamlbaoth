@@ -34,5 +34,4 @@ If the field has IsFileName and there are multiple IsFileName columns (either wi
 - [ ] #1 build succeeds without warnings
 - [ ] #2 automated test coverage of new functionality
 - [ ] #3 automated tests pass
-- [ ] #4 committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->

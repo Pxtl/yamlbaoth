@@ -28,7 +28,6 @@ deploy/export from SqlLite, no hierarchies or partitioning by data yet, single l
 - [ ] build succeeds without warnings
 - [ ] automated test coverage of new functionality
 - [ ] automated tests pass
-- [ ] committed, pushed, PR created, reviewed, and merged
 <!-- DOD:END -->
 
 ## Implementation Plan
