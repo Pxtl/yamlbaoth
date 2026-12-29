@@ -38,6 +38,20 @@ expectations that are not documented here.
 - Do not redundantly `using` the namespaces already provided by
   `<ImplicitUsings>enable</ImplicitUsings>` in `Standard.props`.
 
+## Access Modifiers
+
+- Mark `private` members explicitly rather than relying on C#'s default
+  visibility. Never omit the `private` modifier on fields, methods,
+  properties, or nested types:
+
+  ```csharp
+  // Good
+  private int _currentTurnPlayerIndex;
+
+  // Bad
+  int _currentTurnPlayerIndex;
+  ```
+
 ## Operators
 
 - Prefer `+= 1` or `-= 1` over the unary `++` and `--` operators (I dislike
@@ -219,7 +233,7 @@ generally not have the `is` prefix common in C#.
       char[] players,
       bool isRandomPlayerOrder,
       bool isSynchronousMode
-    ) {
+  ) {
       ...
   }
   
