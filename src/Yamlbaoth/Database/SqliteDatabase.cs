@@ -3,10 +3,9 @@ using Microsoft.Data.Sqlite;
 namespace Yamlbaoth.Database;
 
 /// <summary>
-/// A connection to the SQLite database used by the deploy and export
-/// operations.
+/// The SQLite database provider.
 /// </summary>
-public sealed class SqliteDatabase : IDisposable {
+public sealed class SqliteDatabase : IDatabase {
     private readonly SqliteConnection _connection;
     private SqliteTransaction? _transaction;
 
@@ -137,6 +136,64 @@ public sealed class SqliteDatabase : IDisposable {
     }
 
     /// <summary>
+    /// Updates the named columns of the given rows (matched by primary key).
+    /// Rows are split into chunks to respect SQLite's 32766-parameter limit.
+    /// Each row's values are in the order of the primary keys followed by the
+    /// columns.
+    /// </summary>
+    public void BulkUpdate(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        if (rows.Count == 0) {
+            return;
+        }
+        var valueColumns = new List<string>(primaryKeys.Count + columns.Count);
+        foreach (var pk in primaryKeys) {
+            valueColumns.Add(QuoteIdentifier(pk));
+        }
+        foreach (var column in columns) {
+            valueColumns.Add(QuoteIdentifier(column));
+        }
+        var sets = columns
+            .Select(c => $"{QuoteIdentifier(c)} = v.{QuoteIdentifier(c)}")
+            .ToList();
+        var where = primaryKeys
+            .Select(pk => $"t.{QuoteIdentifier(pk)} = v.{QuoteIdentifier(pk)}")
+            .ToList();
+        var maxRows = MaxRowsFor(primaryKeys.Count + columns.Count);
+        for (var start = 0; start < rows.Count; start += maxRows) {
+            var count = Math.Min(maxRows, rows.Count - start);
+            var rowBlocks = new List<string>(count);
+            var parameters = new List<SqliteParameter>();
+            var paramIndex = 0;
+            for (var r = start; r < start + count; r++) {
+                var row = rows[r];
+                var placeholders = new List<string>(row.Count);
+                for (var i = 0; i < row.Count; i++) {
+                    var name = $"@p{paramIndex}";
+                    paramIndex += 1;
+                    placeholders.Add(name);
+                    parameters.Add(new SqliteParameter(
+                        name, row[i] ?? DBNull.Value));
+                }
+                rowBlocks.Add($"({string.Join(", ", placeholders)})");
+            }
+            // SQLite 3.46 does not support a column list on an inline derived
+            // table (e.g. "FROM (VALUES ...) AS v (id, name)"), so the values
+            // are named via a CTE, which does support a column list.
+            var sql = $"WITH v ({string.Join(", ", valueColumns)}) AS (VALUES"
+                + $"\n{string.Join(",\n", rowBlocks)})"
+                + $"\nUPDATE {QuoteTableReference(tableReference)} AS t"
+                + $"\nSET {string.Join(", ", sets)}"
+                + $"\nFROM v"
+                + $"\nWHERE {string.Join(" AND ", where)}";
+            Execute(sql, parameters);
+        }
+    }
+
+    /// <summary>
     /// Deletes a set of rows (by primary key) with a single statement (bulk
     /// delete).
     /// </summary>
@@ -207,6 +264,14 @@ public sealed class SqliteDatabase : IDisposable {
         }
         cmd.ExecuteNonQuery();
     }
+
+    // SQLite's default build caps a statement at 32766 bound parameters.
+    private const int SqliteMaxParameterCount = 32766;
+
+    private static int MaxRowsFor(int paramsPerRow)
+        => paramsPerRow == 0
+            ? 1
+            : Math.Max(1, SqliteMaxParameterCount / paramsPerRow);
 
     // MARK: - identifier handling
 

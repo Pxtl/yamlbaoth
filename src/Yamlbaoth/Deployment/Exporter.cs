@@ -16,8 +16,8 @@ public static class Exporter {
     /// <param name="ybind">The resolved ybind to export.</param>
     public static void Export(
         Ybind ybind) {
-        using var db = SqliteConnectionFactory.Instance.Connect(
-            ybind.Database.ConnectionString);
+        using var db = DatabaseFactory.Create(
+            ybind.Database);
         var ctx = new ExportContext(db);
         foreach (var layer in TopologicalOrder(ybind.Layers)) {
             var layerPath = layer.IsDirectory
@@ -162,7 +162,7 @@ public static class Exporter {
     }
 
     private static List<Dictionary<string, object?>> ReadRowsFromDb(
-        SqliteDatabase db,
+        IDatabase db,
         YbindTable table) {
         if (!db.TableExists(table.Table)) {
             throw new YamlbaothException(
@@ -207,14 +207,14 @@ public static class Exporter {
     /// and each child table's rows are grouped once.
     /// </summary>
     private sealed class ExportContext {
-        private readonly SqliteDatabase _db;
+        private readonly IDatabase _db;
         private readonly Dictionary<string, List<Dictionary<string, object?>>> _rowCache
             = new();
         private readonly Dictionary<string,
             Dictionary<PkKey, List<Dictionary<string, object?>>>> _groupCache
             = new();
 
-        public ExportContext(SqliteDatabase db) {
+        public ExportContext(IDatabase db) {
             _db = db;
         }
 

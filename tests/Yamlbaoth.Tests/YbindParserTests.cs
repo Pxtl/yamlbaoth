@@ -58,7 +58,7 @@ public class YbindParserTests {
         table.PrimaryKeyFields.Should().BeEquivalentTo(new[] { table.Fields[0] });
 
         file.Database.Should().Be(new YbindDatabase {
-            Provider = "sqlite",
+            Provider = DatabaseProvider.Sqlite,
             ConnectionString = "Data Source=test.db",
             Strategy = "InMemoryMerge",
         });
@@ -393,10 +393,10 @@ public class YbindParserTests {
 
     [Fact]
     public void ParseText_UnknownProvider_Throws() {
-        var yaml = Valid.Replace("provider: sqlite", "provider: postgres");
+        var yaml = Valid.Replace("provider: sqlite", "provider: bogus");
         var action = () => Parse(yaml);
         action.Should().Throw<YamlbaothException>()
-            .WithMessage("*postgres*");
+            .WithMessage("*bogus*");
     }
 
     [Fact]

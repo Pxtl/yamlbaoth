@@ -1,6 +1,7 @@
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using YamlDotNet.System.Text.Json;
 
 namespace Yamlbaoth.YbindModel;
 
@@ -35,6 +36,7 @@ public static partial class YbindParser {
         try {
             var deserializer = new DeserializerBuilder()
                 .WithNamingConvention(HyphenatedNamingConvention.Instance)
+                .AddSystemTextJson()
                 .Build();
 
             var ybind = deserializer.Deserialize<Ybind>(new StringReader(yaml));
@@ -61,7 +63,15 @@ public static partial class YbindParser {
             }
         }
         return new YamlbaothException(
-            $"unable to parse ybind file: {ex.Message}", ex);
+            $"unable to parse ybind file: {InnermostMessage(ex)}", ex);
+    }
+
+    private static string InnermostMessage(Exception ex) {
+        var current = ex;
+        while (current.InnerException is not null) {
+            current = current.InnerException;
+        }
+        return current.Message;
     }
 
     /// <summary>
@@ -138,9 +148,6 @@ public static partial class YbindParser {
         }
         if (ybind.Database.Provider is null) {
             throw new YamlbaothException("missing 'provider'");
-        } else if (ybind.Database.Provider != "sqlite") {
-            throw new YamlbaothException(
-                $"unknown provider '{ybind.Database.Provider}'");
         }
         if (ybind.Database.Strategy is null) {
             throw new YamlbaothException("missing 'strategy'");
