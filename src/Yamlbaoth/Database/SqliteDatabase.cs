@@ -136,9 +136,10 @@ public sealed class SqliteDatabase : IDatabase {
     }
 
     /// <summary>
-    /// Updates the named columns of the given rows (matched by primary key)
-    /// with a single statement (bulk update). Each row's values are in the
-    /// order of the primary keys followed by the columns.
+    /// Updates the named columns of the given rows (matched by primary key).
+    /// Rows are split into chunks to respect SQLite's 32766-parameter limit.
+    /// Each row's values are in the order of the primary keys followed by the
+    /// columns.
     /// </summary>
     public void BulkUpdate(
         string tableReference,
@@ -155,35 +156,41 @@ public sealed class SqliteDatabase : IDatabase {
         foreach (var column in columns) {
             valueColumns.Add(QuoteIdentifier(column));
         }
-        var rowBlocks = new List<string>(rows.Count);
-        var parameters = new List<SqliteParameter>();
-        var paramIndex = 0;
-        foreach (var row in rows) {
-            var placeholders = new List<string>(row.Count);
-            for (var i = 0; i < row.Count; i++) {
-                var name = $"@p{paramIndex++}";
-                placeholders.Add(name);
-                parameters.Add(new SqliteParameter(
-                    name, row[i] ?? DBNull.Value));
-            }
-            rowBlocks.Add($"({string.Join(", ", placeholders)})");
-        }
         var sets = columns
             .Select(c => $"{QuoteIdentifier(c)} = v.{QuoteIdentifier(c)}")
             .ToList();
         var where = primaryKeys
             .Select(pk => $"t.{QuoteIdentifier(pk)} = v.{QuoteIdentifier(pk)}")
             .ToList();
-        // SQLite 3.46 does not support a column list on an inline derived
-        // table (e.g. "FROM (VALUES ...) AS v (id, name)"), so the values are
-        // named via a CTE, which does support a column list.
-        var sql = $"WITH v ({string.Join(", ", valueColumns)}) AS (VALUES"
-            + $"\n{string.Join(",\n", rowBlocks)})"
-            + $"\nUPDATE {QuoteTableReference(tableReference)} AS t"
-            + $"\nSET {string.Join(", ", sets)}"
-            + $"\nFROM v"
-            + $"\nWHERE {string.Join(" AND ", where)}";
-        Execute(sql, parameters);
+        var maxRows = MaxRowsFor(primaryKeys.Count + columns.Count);
+        for (var start = 0; start < rows.Count; start += maxRows) {
+            var count = Math.Min(maxRows, rows.Count - start);
+            var rowBlocks = new List<string>(count);
+            var parameters = new List<SqliteParameter>();
+            var paramIndex = 0;
+            for (var r = start; r < start + count; r++) {
+                var row = rows[r];
+                var placeholders = new List<string>(row.Count);
+                for (var i = 0; i < row.Count; i++) {
+                    var name = $"@p{paramIndex}";
+                    paramIndex += 1;
+                    placeholders.Add(name);
+                    parameters.Add(new SqliteParameter(
+                        name, row[i] ?? DBNull.Value));
+                }
+                rowBlocks.Add($"({string.Join(", ", placeholders)})");
+            }
+            // SQLite 3.46 does not support a column list on an inline derived
+            // table (e.g. "FROM (VALUES ...) AS v (id, name)"), so the values
+            // are named via a CTE, which does support a column list.
+            var sql = $"WITH v ({string.Join(", ", valueColumns)}) AS (VALUES"
+                + $"\n{string.Join(",\n", rowBlocks)})"
+                + $"\nUPDATE {QuoteTableReference(tableReference)} AS t"
+                + $"\nSET {string.Join(", ", sets)}"
+                + $"\nFROM v"
+                + $"\nWHERE {string.Join(" AND ", where)}";
+            Execute(sql, parameters);
+        }
     }
 
     /// <summary>
@@ -257,6 +264,14 @@ public sealed class SqliteDatabase : IDatabase {
         }
         cmd.ExecuteNonQuery();
     }
+
+    // SQLite's default build caps a statement at 32766 bound parameters.
+    private const int SqliteMaxParameterCount = 32766;
+
+    private static int MaxRowsFor(int paramsPerRow)
+        => paramsPerRow == 0
+            ? 1
+            : Math.Max(1, SqliteMaxParameterCount / paramsPerRow);
 
     // MARK: - identifier handling
 

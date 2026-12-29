@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Yamlbaoth.YbindModel;
 
 /// <summary>
@@ -5,9 +7,14 @@ namespace Yamlbaoth.YbindModel;
 /// <see cref="Sqlite"/> is implemented for now; the rest are declared for
 /// forward compatibility and rejected by the factory as unsupported.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DatabaseProvider>))]
 public enum DatabaseProvider {
+    [JsonStringEnumMemberName("sqlite")]
     Sqlite,
+    [JsonStringEnumMemberName("mysql")]
     MySql,
+    [JsonStringEnumMemberName("mssql")]
     MsSql,
+    [JsonStringEnumMemberName("postgres")]
     Postgres,
 }
