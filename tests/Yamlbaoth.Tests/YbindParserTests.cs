@@ -581,11 +581,22 @@ public class YbindParserTests {
         var yaml = Valid.Replace(
             "            column: name\n",
             "            column: name\n"
-            + "            type: nvarchar\n");
+            + "            type: string\n");
         var file = Parse(yaml);
         var table = file.Layers[0].Tables[0];
-        table.Fields[1].Type.Should().Be(ColumnType.Nvarchar);
+        table.Fields[1].Type.Should().Be(ColumnType.String);
         table.Fields[1].Nullable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ParseText_FieldWithUuidType_Parses() {
+        var yaml = Valid.Replace(
+            "            column: name\n",
+            "            column: name\n"
+            + "            type: uuid\n");
+        var file = Parse(yaml);
+        var table = file.Layers[0].Tables[0];
+        table.Fields[1].Type.Should().Be(ColumnType.Uuid);
     }
 
     [Fact]

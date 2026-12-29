@@ -8,18 +8,30 @@ namespace Yamlbaoth.Deployment;
 /// </summary>
 internal static class ConstraintValidator {
     /// <summary>
-    /// The runtime CLR type a declared column type maps to, or null for
-    /// <see cref="ColumnType.Variant"/> (no type constraint). Both SQLite and
-    /// the data-tree reader surface values with these runtime types.
+    /// Whether a non-null <paramref name="value"/> is acceptable for a column
+    /// declared as <paramref name="type"/>. <see cref="ColumnType.Any"/>
+    /// accepts any non-null value.
     /// </summary>
-    private static Type? ClrType(ColumnType type) => type switch {
-        ColumnType.Nvarchar => typeof(string),
-        ColumnType.Integer => typeof(long),
-        ColumnType.Double => typeof(double),
-        ColumnType.Boolean => typeof(bool),
-        ColumnType.Blob => typeof(byte[]),
-        _ => null,
-    };
+    private static bool ValueMatches(ColumnType type, object value) =>
+        type switch {
+            ColumnType.Any => true,
+            ColumnType.String => value is string,
+            ColumnType.Integer => value is long,
+            ColumnType.Double => value is double,
+            ColumnType.Boolean => value is bool,
+            ColumnType.Uuid => IsUuid(value),
+            ColumnType.Blob => value is byte[],
+            _ => false,
+        };
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a Guid in the C#/MSSQL "D" string
+    /// storage format (e.g. <c>00000000-0000-0000-0000-000000000000</c>).
+    /// </summary>
+    private static bool IsUuid(object value) =>
+        value is string s
+        && Guid.TryParse(s, out var g)
+        && g.ToString("D") == s;
 
     /// <summary>
     /// Validates the <paramref name="values"/> of one row of
@@ -41,8 +53,7 @@ internal static class ConstraintValidator {
                 }
                 continue;
             }
-            var expected = ClrType(field.Type);
-            if (expected is not null && !expected.IsInstanceOfType(value)) {
+            if (!ValueMatches(field.Type, value)) {
                 throw new YamlbaothException(
                     $"value of field '{field.Name}' of table '{table}' is of "
                     + $"type {value.GetType().Name}, but the column is "

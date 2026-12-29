@@ -23,7 +23,7 @@ public sealed record YbindField {
     /// </summary>
     public bool DoIgnore { get; init; }
     /// <summary>
-    /// The declared column data type. <see cref="ColumnType.Variant"/>
+    /// The declared column data type. <see cref="ColumnType.Any"/>
     /// (the default) means no type constraint.
     /// </summary>
     public ColumnType Type { get; init; }

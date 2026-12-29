@@ -451,7 +451,7 @@ public class DeployerTests {
     public void Deploy_TypeConstraintSatisfied_DoesNotThrow() {
         using var fx = new Fixture();
         fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
-        fx.WriteYbind(labelType: "nvarchar");
+        fx.WriteYbind(labelType: "string");
         fx.WriteData("- id: 1\n  label: \"alpha\"\n");
 
         var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
@@ -470,6 +470,31 @@ public class DeployerTests {
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*label*declared as 'integer'*");
+    }
+
+    [Fact]
+    public void Deploy_UuidTypeConstraintSatisfied_DoesNotThrow() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelType: "uuid");
+        fx.WriteData(
+            "- id: 1\n"
+            + "  label: \"00000000-0000-0000-0000-000000000000\"\n");
+
+        Deployer.Deploy(Ybind.Build(fx.YbindPath));
+    }
+
+    [Fact]
+    public void Deploy_UuidTypeConstraintViolated_Throws() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(labelType: "uuid");
+        fx.WriteData("- id: 1\n  label: \"not-a-uuid\"\n");
+
+        var action = () => Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        action.Should().Throw<YamlbaothException>()
+            .WithMessage("*label*declared as 'uuid'*");
     }
 
     [Fact]
