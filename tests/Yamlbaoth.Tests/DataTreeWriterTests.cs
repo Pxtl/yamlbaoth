@@ -78,12 +78,12 @@ public class DataTreeWriterTests {
         foreach (var (readRow, row) in read.Zip(rows)) {
             foreach (var field in table.Fields) {
                 TableRow.ValuesEqual(
-                        readRow.Values[field.Name],
-                        row.Values[field.Name])
+                        readRow.Values[field.Name!],
+                        row.Values[field.Name!])
                     .Should()
                     .BeTrue(
                         $"field '{field.Name}' round-tripped to "
-                        + $"{readRow.Values[field.Name]?.GetType().Name ?? "null"}");
+                        + $"{readRow.Values[field.Name!]?.GetType().Name ?? "null"}");
             }
         }
     }

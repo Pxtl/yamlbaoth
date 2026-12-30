@@ -24,7 +24,7 @@ public static class Deployer {
         Ybind ybind,
         bool isDryRun = false) {
         using var db = DatabaseFactory.Create(
-            ybind.Database);
+            ybind.Database!);
         var reports = new List<TableDeployReport>();
         if (!isDryRun) {
             db.BeginTransaction();
@@ -113,7 +113,7 @@ public static class Deployer {
         YbindTable table,
         IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun) {
-        if (!db.TableExists(table.Table)) {
+        if (!db.TableExists(table.Table!)) {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
         }
@@ -121,13 +121,13 @@ public static class Deployer {
         AddAutoColumns(ybdsRows, table, fields);
         foreach (var row in ybdsRows) {
             ConstraintValidator.ValidateRow(
-                table.Table, fields, row.Values);
+                table.Table!, fields, row.Values);
         }
         var dbColumns = new HashSet<string>(
-            db.GetColumns(table.Table),
+            db.GetColumns(table.Table!),
             StringComparer.Ordinal);
         foreach (var field in fields) {
-            if (!dbColumns.Contains(field.Column)) {
+            if (!dbColumns.Contains(field.Column!)) {
                 throw new YamlbaothException(
                     $"column '{field.Column}' of table '{table.Table}' "
                     + "was not found in the database");
@@ -135,9 +135,9 @@ public static class Deployer {
         }
 
         var dbRows = db.ReadTable(
-            table.Table,
-            fields.Select(f => f.Column).ToList(),
-            table.PrimaryKeyFields.Select(f => f.Column).ToList());
+            table.Table!,
+            fields.Select(f => f.Column!).ToList(),
+            table.PrimaryKeyFields.Select(f => f.Column!).ToList());
 
         var ybdsMap = ybdsRows.ToDictionary(
             row => PkKey.FromTableRow(row, table),
@@ -172,28 +172,28 @@ public static class Deployer {
         if (!isDryRun) {
             if (toInsert.Count > 0) {
                 db.BulkInsert(
-                    table.Table,
-                    fields.Select(f => f.Column).ToList(),
+                    table.Table!,
+                    fields.Select(f => f.Column!).ToList(),
                     toInsert
                         .Select(row => fields
-                            .Select(f => row[f.Name])
+                            .Select(f => row[f.Name!])
                             .ToList())
                         .ToList());
             }
             if (toUpdate.Count > 0) {
                 var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
                 db.BulkUpdate(
-                    table.Table,
-                    table.PrimaryKeyFields.Select(f => f.Column).ToList(),
-                    nonPrimary.Select(f => f.Column).ToList(),
+                    table.Table!,
+                    table.PrimaryKeyFields.Select(f => f.Column!).ToList(),
+                    nonPrimary.Select(f => f.Column!).ToList(),
                     toUpdate
                         .Select(entry => {
                             var values = new List<object?>();
                             foreach (var pk in table.PrimaryKeyFields) {
-                                values.Add(entry.Ybds[pk.Name]);
+                                values.Add(entry.Ybds[pk.Name!]);
                             }
                             foreach (var f in nonPrimary) {
-                                values.Add(entry.Ybds[f.Name]);
+                                values.Add(entry.Ybds[f.Name!]);
                             }
                             return values;
                         })
@@ -201,8 +201,8 @@ public static class Deployer {
             }
             if (toDelete.Count > 0) {
                 db.BulkDelete(
-                    table.Table,
-                    table.PrimaryKeyFields.Select(f => f.Column).ToList(),
+                    table.Table!,
+                    table.PrimaryKeyFields.Select(f => f.Column!).ToList(),
                     toDelete
                         .Select(key => key.ToColumnValues(table)
                             .Select(cv => cv.Value)
@@ -212,7 +212,7 @@ public static class Deployer {
         }
 
         return new TableDeployReport(
-            table.Name,
+            table.Name!,
             toInsert.Count,
             toUpdate.Count,
             toDelete.Count);
@@ -224,8 +224,8 @@ public static class Deployer {
         IReadOnlyList<YbindField> fields) {
         foreach (var field in fields) {
             if (!RowValueComparer.ValuesEqual(
-                ybdsRow[field.Name],
-                dbRow[field.Column])) {
+                ybdsRow[field.Name!],
+                dbRow[field.Column!])) {
                 return true;
             }
         }

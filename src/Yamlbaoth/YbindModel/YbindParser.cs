@@ -123,9 +123,9 @@ public static partial class YbindParser {
         }
         // Then the first column ending in "id" (case-insensitive).
         var suffix = fields.FirstOrDefault(f =>
-            f.Column.Length >= 2
+            f.Column!.Length >= 2
             && string.Equals(
-                f.Column.Substring(f.Column.Length - 2),
+                f.Column!.Substring(f.Column!.Length - 2),
                 "id",
                 StringComparison.OrdinalIgnoreCase));
         if (suffix is not null) {
