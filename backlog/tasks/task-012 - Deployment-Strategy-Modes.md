@@ -1,7 +1,7 @@
 ---
 id: TASK-012
 title: Deployment Strategy Modes
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-18T20:52:11Z'
 updated_date: '2026-12-18T20:52:16Z'
@@ -40,7 +40,7 @@ the full datasets must be loaded into memory.
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 build succeeds without warnings
-- [ ] #2 automated test coverage of new functionality
-- [ ] #3 automated tests pass
+- [x] #1 build succeeds without warnings
+- [x] #2 automated test coverage of new functionality
+- [x] #3 automated tests pass
 <!-- DOD:END -->

@@ -20,6 +20,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
+        var pkColumns = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var columns = fields.Select(f => f.Column!).ToList();
 
         var sortedYbds = ybdsRows.ToList();
@@ -29,7 +30,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         var updates = 0;
         var deletes = 0;
 
-        using var reader = db.OpenRowReader(table.Table!, columns, pkNames);
+        using var reader = db.OpenRowReader(table.Table!, columns, pkColumns);
         var targetHasRow = reader.MoveNext();
         IReadOnlyDictionary<string, object?>? targetRow =
             targetHasRow ? reader.Current : null;
