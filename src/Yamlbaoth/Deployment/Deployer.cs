@@ -22,7 +22,8 @@ public static class Deployer {
     /// </param>
     public static DeployResult Deploy(
         Ybind ybind,
-        bool isDryRun = false) {
+        bool isDryRun = false
+        ) {
         using var db = DatabaseFactory.Create(
             ybind.Database!);
         var strategy = DeploymentStrategies.Create(ybind.Database!.Strategy!);
@@ -67,7 +68,8 @@ public static class Deployer {
         IReadOnlyList<TableRow> rows,
         bool isDryRun,
         List<TableDeployReport> reports,
-        IDeploymentStrategy strategy) {
+        IDeploymentStrategy strategy
+        ) {
         reports.Add(DeployTable(db, table, rows, isDryRun, strategy));
         foreach (var child in table.Children) {
             DeployLevel(
@@ -85,7 +87,8 @@ public static class Deployer {
     /// dependencies.
     /// </summary>
     private static IEnumerable<YbindLayer> TopologicalOrder(
-        IList<YbindLayer> layers) {
+        IList<YbindLayer> layers
+        ) {
         var byName = layers
             .ToDictionary(l => l.Name!, StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -99,7 +102,8 @@ public static class Deployer {
             string name,
             Dictionary<string, YbindLayer> byName,
             HashSet<string> visited,
-            List<YbindLayer> result) {
+            List<YbindLayer> result
+            ) {
             if (!visited.Add(name)) {
                 return;
             }
@@ -116,7 +120,8 @@ public static class Deployer {
         YbindTable table,
         IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun,
-        IDeploymentStrategy strategy) {
+        IDeploymentStrategy strategy
+        ) {
         if (!db.TableExists(table.Table!)) {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
@@ -151,7 +156,8 @@ public static class Deployer {
     private static IReadOnlyList<TableRow> FlattenChildRows(
         IReadOnlyList<TableRow> tableRows,
         YbindTable table,
-        YbindChild childTable) {
+        YbindChild childTable
+        ) {
         var parentFieldByColumn = table.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
@@ -187,7 +193,8 @@ public static class Deployer {
     private static void AddAutoColumns(
         IReadOnlyList<TableRow> rows,
         YbindTable table,
-        List<YbindField> fields) {
+        List<YbindField> fields
+        ) {
         if (!table.DoAutoColumns) {
             return;
         }

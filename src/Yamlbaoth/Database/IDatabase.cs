@@ -61,6 +61,16 @@ public interface IDatabase : IDisposable {
         IReadOnlyList<IReadOnlyList<object?>> rows);
 
     /// <summary>
+    /// Inserts a single row into the given table. Implementations without a
+    /// native single-row insert may delegate to
+    /// <see cref="BulkInsert"/>.
+    /// </summary>
+    void InsertRow(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<object?> values);
+
+    /// <summary>
     /// Updates the row with the given primary-key values.
     /// </summary>
     void UpdateRow(
@@ -86,6 +96,16 @@ public interface IDatabase : IDisposable {
         string tableReference,
         IReadOnlyList<string> primaryKeys,
         IReadOnlyList<IReadOnlyList<object?>> rows);
+
+    /// <summary>
+    /// Deletes the single row with the given primary-key values.
+    /// Implementations without a native single-row delete may delegate to
+    /// <see cref="BulkDelete"/>.
+    /// </summary>
+    void DeleteRow(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<object?> primaryKeyValues);
 
     /// <summary>
     /// Begins a transaction.

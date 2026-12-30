@@ -55,7 +55,8 @@ public sealed class SqliteDatabase : IDatabase {
     public IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadTable(
         string tableReference,
         IReadOnlyList<string> columns,
-        IReadOnlyList<string> orderByColumns) {
+        IReadOnlyList<string> orderByColumns
+        ) {
         var rows = new List<IReadOnlyDictionary<string, object?>>();
         using var reader = OpenRowReader(
             tableReference, columns, orderByColumns);
@@ -72,7 +73,8 @@ public sealed class SqliteDatabase : IDatabase {
     public ITableRowReader OpenRowReader(
         string tableReference,
         IReadOnlyList<string> columns,
-        IReadOnlyList<string> orderByColumns) {
+        IReadOnlyList<string> orderByColumns
+        ) {
         var quotedColumns = columns.Select(QuoteIdentifier).ToList();
         var orderBy = orderByColumns
             .Select(c => $"{QuoteIdentifier(c)} ASC")
@@ -94,24 +96,34 @@ public sealed class SqliteDatabase : IDatabase {
     public void BulkInsert(
         string tableReference,
         IReadOnlyList<string> columns,
-        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        IReadOnlyList<IReadOnlyList<object?>> rows
+        ) {
+        var quotedColumns = columns.Select(QuoteIdentifier).ToList();
+        BulkInsertQuoted(
+            QuoteTableReference(tableReference), quotedColumns, rows);
+    }
+
+    private void BulkInsertQuoted(
+        string quotedTable,
+        IReadOnlyList<string> quotedColumns,
+        IReadOnlyList<IReadOnlyList<object?>> rows
+        ) {
         if (rows.Count == 0) {
             return;
         }
-        var quotedColumns = columns.Select(QuoteIdentifier).ToList();
         var rowBlocks = new List<string>(rows.Count);
         var parameters = new List<SqliteParameter>();
         var paramIndex = 0;
         foreach (var row in rows) {
-            var placeholders = new List<string>(columns.Count);
-            for (var i = 0; i < columns.Count; i++) {
+            var placeholders = new List<string>(row.Count);
+            for (var i = 0; i < row.Count; i++) {
                 var name = $"@p{paramIndex++}";
                 placeholders.Add(name);
                 parameters.Add(new SqliteParameter(name, row[i] ?? DBNull.Value));
             }
             rowBlocks.Add($"({string.Join(", ", placeholders)})");
         }
-        var sql = $"INSERT INTO {QuoteTableReference(tableReference)}"
+        var sql = $"INSERT INTO {quotedTable}"
             + $" ({string.Join(", ", quotedColumns)})"
             + $"\nVALUES\n{string.Join(",\n", rowBlocks)}";
         Execute(sql, parameters);
@@ -123,7 +135,8 @@ public sealed class SqliteDatabase : IDatabase {
     public void UpdateRow(
         string tableReference,
         IReadOnlyList<ColumnValue> values,
-        IReadOnlyList<ColumnValue> primaryKeys) {
+        IReadOnlyList<ColumnValue> primaryKeys
+        ) {
         if (values.Count == 0) {
             return;
         }
@@ -154,7 +167,8 @@ public sealed class SqliteDatabase : IDatabase {
         string tableReference,
         IReadOnlyList<string> primaryKeys,
         IReadOnlyList<string> columns,
-        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        IReadOnlyList<IReadOnlyList<object?>> rows
+        ) {
         if (rows.Count == 0) {
             return;
         }
@@ -209,7 +223,8 @@ public sealed class SqliteDatabase : IDatabase {
     public void BulkDelete(
         string tableReference,
         IReadOnlyList<string> primaryKeys,
-        IReadOnlyList<IReadOnlyList<object?>> rows) {
+        IReadOnlyList<IReadOnlyList<object?>> rows
+        ) {
         if (rows.Count == 0) {
             return;
         }
@@ -230,6 +245,40 @@ public sealed class SqliteDatabase : IDatabase {
         Execute(sql, parameters);
     }
 
+    public void InsertRow(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<object?> values
+        ) {
+        var columnQtd = columns.Select(QuoteIdentifier).ToList();
+        var placeholders = values.Select((_, i) => $"@p{i}").ToList();
+        var sql =
+            $"INSERT INTO {QuoteTableReference(tableReference)} "
+            + $"({string.Join(", ", columnQtd)}) "
+            + $"VALUES ({string.Join(", ", placeholders)})";
+        var parameters = values
+            .Select((v, i) => new SqliteParameter($"@p{i}", v ?? DBNull.Value))
+            .ToList();
+        Execute(sql, parameters);
+    }
+
+    public void DeleteRow(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<object?> primaryKeyValues
+        ) {
+        var where = primaryKeys
+            .Select((pk, i) => $"{QuoteIdentifier(pk)} = @p{i}")
+            .ToList();
+        var sql =
+            $"DELETE FROM {QuoteTableReference(tableReference)} "
+            + $"WHERE {string.Join(" AND ", where)}";
+        var parameters = primaryKeyValues
+            .Select((v, i) => new SqliteParameter($"@p{i}", v ?? DBNull.Value))
+            .ToList();
+        Execute(sql, parameters);
+    }
+
     public (int Inserts, int Updates, int Deletes) MergeTable(
         string tableReference,
         IReadOnlyList<string> columns,
@@ -238,116 +287,109 @@ public sealed class SqliteDatabase : IDatabase {
         bool doInsert,
         bool doUpdate,
         bool doDelete,
-        bool isDryRun) {
+        bool isDryRun
+        ) {
         const string stagingName = "ybds_merge_staging";
-        var target = QuoteTableReference(tableReference);
-        var targetName = QuoteIdentifier(
+        var targetTableQtd = QuoteTableReference(tableReference);
+        var targetNameQtd = QuoteIdentifier(
             SplitTableReference(tableReference).Table);
-        var sq = QuoteIdentifier(stagingName);
-        var cols = columns.Select(QuoteIdentifier).ToList();
-        var nonPk = columns
+        var stagingQtd = QuoteIdentifier(stagingName);
+        var colsQtd = columns.Select(QuoteIdentifier).ToList();
+        var bodyColsQtd = columns
             .Where(c => !primaryKeys.Contains(c))
             .Select(QuoteIdentifier)
             .ToList();
-        var pkEq = primaryKeys
+        // PK-equality / body-difference predicates, each in two target forms:
+        //   StagingTarget = the target aliased as `t` (the COUNT(*) queries);
+        //   StagingTable  = the bare target table name (the DML sub-queries).
+        var pkEqStagingTarget = primaryKeys
             .Select(pk => $"s.{QuoteIdentifier(pk)} = t.{QuoteIdentifier(pk)}")
             .ToList();
-        var differs = nonPk
+        var bodyDiffersStagingTarget = bodyColsQtd
             .Select(c => $"(s.{c} IS NOT t.{c})")
             .ToList();
-        var pkEqT = primaryKeys
-            .Select(pk => $"s.{QuoteIdentifier(pk)} = {targetName}.{QuoteIdentifier(pk)}")
+        var pkEqStagingTable = primaryKeys
+            .Select(pk =>
+                $"s.{QuoteIdentifier(pk)} = {targetNameQtd}.{QuoteIdentifier(pk)}")
             .ToList();
-        var differsT = nonPk
-            .Select(c => $"(s.{c} IS NOT {targetName}.{c})")
+        var bodyDiffersStagingTable = bodyColsQtd
+            .Select(c => $"(s.{c} IS NOT {targetNameQtd}.{c})")
             .ToList();
 
         try {
-            ExecuteSql($"DROP TABLE IF EXISTS {sq}");
+            // #region Load the staging temp table
+            ExecuteSql($"DROP TABLE IF EXISTS {stagingQtd}");
             ExecuteSql(
-                $"CREATE TEMP TABLE {sq} AS SELECT {string.Join(", ", cols)} "
-                + $"FROM {target} WHERE 1=0");
-            if (stagingRows.Count > 0) {
-                var rowBlocks = new List<string>(stagingRows.Count);
-                var parameters = new List<SqliteParameter>();
-                var idx = 0;
-                foreach (var row in stagingRows) {
-                    var ph = new List<string>(row.Count);
-                    for (var i = 0; i < row.Count; i++) {
-                        var name = $"@p{idx++}";
-                        ph.Add(name);
-                        parameters.Add(
-                            new SqliteParameter(name, row[i] ?? DBNull.Value));
-                    }
-                    rowBlocks.Add($"({string.Join(", ", ph)})");
-                }
-                Execute(
-                    $"INSERT INTO {sq} ({string.Join(", ", cols)}) VALUES\n"
-                    + $"{string.Join(",\n", rowBlocks)}",
-                    parameters);
-            }
+                $"CREATE TEMP TABLE {stagingQtd} AS SELECT {string.Join(", ", colsQtd)} "
+                + $"FROM {targetTableQtd} WHERE 1=0");
+            BulkInsertQuoted(stagingQtd, colsQtd, stagingRows);
+            // #endregion
 
-            var inserts = 0;
-            var updates = 0;
-            var deletes = 0;
+            var insertCt = 0;
+            var updateCt = 0;
+            var deleteCt = 0;
 
             if (doInsert) {
-                inserts = ScalarInt(
-                    $"SELECT COUNT(*) FROM {sq} s WHERE NOT EXISTS "
-                    + $"(SELECT 1 FROM {target} t "
-                    + $"WHERE {string.Join(" AND ", pkEq)})");
-                if (!isDryRun && inserts > 0) {
-                    ExecuteSql(
-                        $"INSERT INTO {target} ({string.Join(", ", cols)}) "
-                        + $"SELECT {string.Join(", ", cols.Select(c => $"s.{c}"))} "
-                        + $"FROM {sq} s WHERE NOT EXISTS "
-                        + $"(SELECT 1 FROM {target} t "
-                        + $"WHERE {string.Join(" AND ", pkEq)})");
+                if (isDryRun) {
+                    insertCt = QueryInt(
+                        $"SELECT COUNT(*) FROM {stagingQtd} s WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {targetTableQtd} t "
+                        + $"WHERE {string.Join(" AND ", pkEqStagingTarget)})");
+                } else {
+                    insertCt = ExecuteSql(
+                        $"INSERT INTO {targetTableQtd} ({string.Join(", ", colsQtd)}) "
+                        + $"SELECT {string.Join(", ", colsQtd.Select(c => $"s.{c}"))} "
+                        + $"FROM {stagingQtd} s WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {targetTableQtd} t "
+                        + $"WHERE {string.Join(" AND ", pkEqStagingTarget)})");
                 }
             }
             if (doDelete) {
-                deletes = ScalarInt(
-                    $"SELECT COUNT(*) FROM {target} t WHERE NOT EXISTS "
-                    + $"(SELECT 1 FROM {sq} s "
-                    + $"WHERE {string.Join(" AND ", pkEq)})");
-                if (!isDryRun && deletes > 0) {
-                    ExecuteSql(
-                        $"DELETE FROM {target} WHERE NOT EXISTS "
-                        + $"(SELECT 1 FROM {sq} s "
-                        + $"WHERE {string.Join(" AND ", pkEqT)})");
+                if (isDryRun) {
+                    deleteCt = QueryInt(
+                        $"SELECT COUNT(*) FROM {targetTableQtd} t WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {stagingQtd} s "
+                        + $"WHERE {string.Join(" AND ", pkEqStagingTarget)})");
+                } else {
+                    deleteCt = ExecuteSql(
+                        $"DELETE FROM {targetTableQtd} WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {stagingQtd} s "
+                        + $"WHERE {string.Join(" AND ", pkEqStagingTable)})");
                 }
             }
             if (doUpdate) {
-                updates = ScalarInt(
-                    $"SELECT COUNT(*) FROM {target} t JOIN {sq} s "
-                    + $"ON {string.Join(" AND ", pkEq)} "
-                    + $"WHERE {string.Join(" OR ", differs)}");
-                if (!isDryRun && updates > 0) {
-                    var sets = nonPk
-                        .Select(c => $"{c} = (SELECT s.{c} FROM {sq} s "
-                            + $"WHERE {string.Join(" AND ", pkEqT)})")
+                if (isDryRun) {
+                    updateCt = QueryInt(
+                        $"SELECT COUNT(*) FROM {targetTableQtd} t JOIN {stagingQtd} s "
+                        + $"ON {string.Join(" AND ", pkEqStagingTarget)} "
+                        + $"WHERE {string.Join(" OR ", bodyDiffersStagingTarget)}");
+                } else {
+                    var setClauses = bodyColsQtd
+                        .Select(c =>
+                            $"{c} = (SELECT s.{c} FROM {stagingQtd} s "
+                            + $"WHERE {string.Join(" AND ", pkEqStagingTable)})")
                         .ToList();
-                    ExecuteSql(
-                        $"UPDATE {target} SET {string.Join(", ", sets)} "
-                        + $"WHERE EXISTS (SELECT 1 FROM {sq} s "
-                        + $"WHERE {string.Join(" AND ", pkEqT)} "
-                        + $"AND {string.Join(" OR ", differsT)})");
+                    updateCt = ExecuteSql(
+                        $"UPDATE {targetTableQtd} SET {string.Join(", ", setClauses)} "
+                        + $"WHERE EXISTS (SELECT 1 FROM {stagingQtd} s "
+                        + $"WHERE {string.Join(" AND ", pkEqStagingTable)} "
+                        + $"AND {string.Join(" OR ", bodyDiffersStagingTable)})");
                 }
             }
 
-            return (inserts, updates, deletes);
+            return (insertCt, updateCt, deleteCt);
         } finally {
-            ExecuteSql($"DROP TABLE IF EXISTS {sq}");
+            ExecuteSql($"DROP TABLE IF EXISTS {stagingQtd}");
         }
     }
 
-    private int ScalarInt(string sql) {
+    private int QueryInt(string sql) {
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = sql;
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 
-    private void ExecuteSql(string sql)
+    private int ExecuteSql(string sql)
         => Execute(sql, new List<SqliteParameter>());
 
     /// <summary>
@@ -385,13 +427,13 @@ public sealed class SqliteDatabase : IDatabase {
         _connection.Dispose();
     }
 
-    private void Execute(string sql, List<SqliteParameter> parameters) {
+    private int Execute(string sql, List<SqliteParameter> parameters) {
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = sql;
         foreach (var p in parameters) {
             cmd.Parameters.Add(p);
         }
-        cmd.ExecuteNonQuery();
+        return cmd.ExecuteNonQuery();
     }
 
     // SQLite's default build caps a statement at 32766 bound parameters.
@@ -416,7 +458,8 @@ public sealed class SqliteDatabase : IDatabase {
         public SqliteTableRowReader(
             SqliteDataReader reader,
             SqliteCommand command,
-            IReadOnlyList<string> columns) {
+            IReadOnlyList<string> columns
+            ) {
             _reader = reader;
             _command = command;
             _columns = columns;
@@ -448,7 +491,8 @@ public sealed class SqliteDatabase : IDatabase {
     // MARK: - identifier handling
 
     internal static (string Schema, string Table) SplitTableReference(
-        string reference) {
+        string reference
+        ) {
         var idx = reference.LastIndexOf('.');
         if (idx < 0) {
             throw new YamlbaothException(

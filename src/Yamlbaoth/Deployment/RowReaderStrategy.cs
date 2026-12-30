@@ -18,7 +18,8 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         YbindTable table,
         IReadOnlyList<YbindField> fields,
         IReadOnlyList<TableRow> ybdsRows,
-        bool isDryRun) {
+        bool isDryRun
+        ) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
         var pkColumns = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var columns = fields.Select(f => f.Column!).ToList();
@@ -26,9 +27,9 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         var sortedYbds = ybdsRows.ToList();
         sortedYbds.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkNames));
 
-        var inserts = 0;
-        var updates = 0;
-        var deletes = 0;
+        var insertCt = 0;
+        var updateCt = 0;
+        var deleteCt = 0;
 
         using var reader = db.OpenRowReader(table.Table!, columns, pkColumns);
         var targetHasRow = reader.MoveNext();
@@ -42,19 +43,19 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
                     if (!isDryRun) {
                         Delete(db, table, targetRow!);
                     }
-                    deletes++;
+                    deleteCt += 1;
                 }
                 targetHasRow = reader.MoveNext();
                 targetRow = targetHasRow ? reader.Current : null;
             }
 
             if (targetHasRow && ComparePk(targetRow!, ybdsRow, table) == 0) {
-                if (table.DoUpdate && RowComparison.RowDiffers(
+                if (table.DoUpdate && RowComparison.AreRowsDifferent(
                     ybdsRow, targetRow!, fields)) {
                     if (!isDryRun) {
                         Update(db, table, fields, ybdsRow);
                     }
-                    updates++;
+                    updateCt += 1;
                 }
                 targetHasRow = reader.MoveNext();
                 targetRow = targetHasRow ? reader.Current : null;
@@ -64,7 +65,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
                     if (!isDryRun) {
                         Insert(db, table, fields, ybdsRow);
                     }
-                    inserts++;
+                    insertCt += 1;
                 }
             }
         }
@@ -75,14 +76,14 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
                 if (!isDryRun) {
                     Delete(db, table, targetRow!);
                 }
-                deletes++;
+                deleteCt += 1;
             }
             targetHasRow = reader.MoveNext();
             targetRow = targetHasRow ? reader.Current : null;
         }
 
         return new TableDeployReport(
-            table.Name!, inserts, updates, deletes);
+            table.Name!, insertCt, updateCt, deleteCt);
     }
 
     // Compares the target row's PK against the ybds row's PK using the data
@@ -90,7 +91,8 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
     private static int ComparePk(
         IReadOnlyDictionary<string, object?> targetRow,
         TableRow ybdsRow,
-        YbindTable table) {
+        YbindTable table
+        ) {
         foreach (var field in table.PrimaryKeyFields) {
             var cmp = RowValueComparer.Compare(
                 targetRow[field.Column!],
@@ -106,18 +108,20 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        TableRow ybdsRow) {
-        db.BulkInsert(
+        TableRow ybdsRow
+        ) {
+        db.InsertRow(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
-            new[] { fields.Select(f => ybdsRow[f.Name!]).ToList() });
+            fields.Select(f => ybdsRow[f.Name!]).ToList());
     }
 
     private static void Update(
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        TableRow ybdsRow) {
+        TableRow ybdsRow
+        ) {
         var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
         var values = nonPrimary
             .Select(f => new ColumnValue(f.Column!, ybdsRow[f.Name!]))
@@ -131,11 +135,12 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
     private static void Delete(
         IDatabase db,
         YbindTable table,
-        IReadOnlyDictionary<string, object?> targetRow) {
+        IReadOnlyDictionary<string, object?> targetRow
+        ) {
         var pkColumns = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
-        db.BulkDelete(
+        db.DeleteRow(
             table.Table!,
             pkColumns,
-            new[] { pkColumns.Select(c => targetRow[c]).ToList() });
+            pkColumns.Select(c => targetRow[c]).ToList());
     }
 }

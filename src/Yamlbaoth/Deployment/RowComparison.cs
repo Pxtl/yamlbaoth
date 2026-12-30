@@ -13,10 +13,11 @@ public static class RowComparison {
     /// Whether the data-tree row and the target row differ on any non-ignored
     /// field, using strict value semantics.
     /// </summary>
-    public static bool RowDiffers(
+    public static bool AreRowsDifferent(
         TableRow ybdsRow,
         IReadOnlyDictionary<string, object?> dbRow,
-        IReadOnlyList<YbindField> fields) {
+        IReadOnlyList<YbindField> fields
+        ) {
         foreach (var field in fields) {
             if (!RowValueComparer.ValuesEqual(
                 ybdsRow[field.Name!],

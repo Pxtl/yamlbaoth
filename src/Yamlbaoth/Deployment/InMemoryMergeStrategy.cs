@@ -17,7 +17,8 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
         YbindTable table,
         IReadOnlyList<YbindField> fields,
         IReadOnlyList<TableRow> ybdsRows,
-        bool isDryRun) {
+        bool isDryRun
+        ) {
         var dbRows = db.ReadTable(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
@@ -38,7 +39,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
                 }
                 continue;
             }
-            if (table.DoUpdate && RowComparison.RowDiffers(
+            if (table.DoUpdate && RowComparison.AreRowsDifferent(
                 entry.Value, dbRow, fields)) {
                 toUpdate.Add((entry.Value, dbRow));
             }

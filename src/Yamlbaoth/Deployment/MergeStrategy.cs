@@ -18,7 +18,8 @@ public sealed class MergeStrategy : IDeploymentStrategy {
         YbindTable table,
         IReadOnlyList<YbindField> fields,
         IReadOnlyList<TableRow> ybdsRows,
-        bool isDryRun) {
+        bool isDryRun
+        ) {
         var columns = fields.Select(f => f.Column!).ToList();
         var primaryKeys = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var stagingRows = ybdsRows
