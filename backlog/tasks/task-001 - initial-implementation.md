@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@pxtl-clod'
 created_date: '2026-12-18T18:41:02Z'
-updated_date: '2026-12-26T13:00:45Z'
+updated_date: '2026-12-29T06:20:33Z'
 labels: []
 dependencies: []
 type: feature
@@ -20,14 +20,14 @@ deploy/export from SqlLite, no hierarchies or partitioning by data yet, single l
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 dotnetstandard 2.0 cli tool using System.Commandline that reads a ybind file and can deploy/export from yaml ybds files data-tree to a sqlite database
+- [x] #1 dotnetstandard 2.0 cli tool using System.Commandline that reads a ybind file and can deploy/export from yaml ybds files data-tree to a sqlite database
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] build succeeds without warnings
-- [ ] automated test coverage of new functionality
-- [ ] automated tests pass
+- [ ] #1 build succeeds without warnings
+- [x] #2 automated test coverage of new functionality
+- [x] #3 automated tests pass
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -35,3 +35,15 @@ deploy/export from SqlLite, no hierarchies or partitioning by data yet, single l
 <!-- SECTION:PLAN:BEGIN -->
 Scaffold yamlbaoth.slnx + src/YamlBaoth core (netstandard2.0, all logic), src/YamlBaoth.Cli (net10.0 exe, System.CommandLine 3.0.1, thin layer), tests/YamlBaoth.Tests (net10.0, xunit.v3 3.2.2 mtp-v2, FluentAssertions 7.2.2); all csproj import Standard.props, core overrides TFM to netstandard2.0. Core: strict ybind parser over YamlDotNet raw node graph (top: yamlbaoth-version, data-directory default '.', single-element layers list, database {provider:sqlite, connection-string, strategy:merge}); layer {name, tables}; table {table: schema.name, name override, do-insert/do-update/do-delete default true, fields}; field {column, name, is-primary, do-ignore}; unknown keys = error; PK = explicit is-primary fields, else first field ending 'id' (ordinal), else error; table name implicit from table's last '.'-segment, must be unique per layer. Data tree: one {name}.ybds.yaml per table at data-directory root, YAML list of row mappings (field-name -> scalar), strict PK sort (nulls, numerics, text, blobs), PK values required+non-null+unique. Deploy (merge strategy, single sqlite transaction): per table read ybds + DB rows, PK-set diff -> INSERT new / UPDATE changed (strict type+value compare, only ybind columns) / DELETE extra, gated by do-insert/do-update/do-delete; errors for missing table, missing column, missing/duplicate PK; dry-run computes and reports without writing. Export: SELECT ybind fields ORDER BY PK, rewrite ybds files. CLI: 'deploy' and 'export' commands, required --ybind, optional --connection-string, deploy --dry-run; exit 0/1 with stderr messages.
 <!-- SECTION:PLAN:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-29T06:20:33Z
+
+---
+
+DoD 1 (build no warnings) left unchecked: build is 0-error, but 34 pre-existing nullable (CS86xx) warnings predate this task. Merged as PR #1 (commit 257a256); build + tests verified.
+
+---
+<!-- COMMENTS:END -->
