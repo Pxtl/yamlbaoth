@@ -42,7 +42,8 @@ public class DeployerTests {
             string doUpdate = "true",
             string doDelete = "true",
             string? labelType = null,
-            string? labelNullable = null) {
+            string? labelNullable = null,
+            string strategy = "InMemoryMerge") {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
                 + "data-tree-directory-path: data\n"
@@ -69,7 +70,7 @@ public class DeployerTests {
                 + "database:\n"
                 + "  provider: sqlite\n"
                 + $"  connection-string: \"Data Source={DbPath}\"\n"
-                + "  strategy: InMemoryMerge\n");
+                + $"  strategy: {strategy}\n");
         }
 
         public void WriteData(string yaml) {
@@ -522,4 +523,94 @@ public class DeployerTests {
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*label*not nullable*");
     }
+
+    private static void AssertFullReconcile(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.InsertRow(2, "stale-b");
+        fx.InsertRow(3, "stale-c");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n"
+            + "- id: 4\n  label: \"delta\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(1);
+        result.Tables[0].Updates.Should().Be(1);
+        result.Tables[0].Deletes.Should().Be(1);
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "beta"),
+            (Id: 4L, Label: "delta"),
+        });
+    }
+
+    private static void AssertDryRun(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.InsertRow(2, "stale-b");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n"
+            + "- id: 3\n  label: \"gamma\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath), isDryRun: true);
+
+        result.Tables[0].Inserts.Should().Be(1);
+        result.Tables[0].Updates.Should().Be(1);
+        result.Tables[0].Deletes.Should().Be(0);
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "stale-b"),
+        });
+    }
+
+    private static void AssertIdempotent(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n");
+        Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath), isDryRun: true);
+
+        result.Tables[0].Inserts.Should().Be(0);
+        result.Tables[0].Updates.Should().Be(0);
+        result.Tables[0].Deletes.Should().Be(0);
+    }
+
+    [Fact]
+    public void InMemoryMerge_Deploy_FullReconcile() =>
+        AssertFullReconcile("InMemoryMerge");
+
+    [Fact]
+    public void RowReader_Deploy_FullReconcile() =>
+        AssertFullReconcile("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_FullReconcile() =>
+        AssertFullReconcile("Merge");
+
+    [Fact]
+    public void RowReader_Deploy_DryRun_MakesNoChanges() =>
+        AssertDryRun("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_DryRun_MakesNoChanges() =>
+        AssertDryRun("Merge");
+
+    [Fact]
+    public void RowReader_Deploy_AfterDeploy_IsIdempotent() =>
+        AssertIdempotent("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_AfterDeploy_IsIdempotent() =>
+        AssertIdempotent("Merge");
 }
