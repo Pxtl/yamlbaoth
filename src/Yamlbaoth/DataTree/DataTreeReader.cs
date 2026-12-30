@@ -156,7 +156,7 @@ public static class DataTreeReader {
         }
         foreach (var column in child.From) {
             var field = parent.Fields.First(f => f.Column == column);
-            var value = parentValues.TryGetValue(field.Name, out var v) ? v : null;
+            var value = parentValues.TryGetValue(field.Name!, out var v) ? v : null;
             if (value is null) {
                 throw Fail(
                     seq,
@@ -193,7 +193,7 @@ public static class DataTreeReader {
         }
         var to = ((YbindChild)table).To;
         var names = table.Fields
-            .Where(f => to.Contains(f.Column))
+            .Where(f => to.Contains(f.Column!))
             .Select(f => f.Name!)
             .ToList();
         return new HashSet<string>(names);

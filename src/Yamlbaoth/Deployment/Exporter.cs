@@ -17,14 +17,14 @@ public static class Exporter {
     public static void Export(
         Ybind ybind) {
         using var db = DatabaseFactory.Create(
-            ybind.Database);
+            ybind.Database!);
         var ctx = new ExportContext(db);
         foreach (var layer in TopologicalOrder(ybind.Layers)) {
             var layerPath = layer.IsDirectory
                 ? Path.Combine(
                     ybind.DataTreeDirectoryPath,
                     layer.Name!)
-                : ybind.DataTreeDirectoryPath;
+                : ybind.DataTreeDirectoryPath!;
             foreach (var table in layer.Tables) {
                 ExportTable(ctx, layerPath, table);
             }
@@ -164,13 +164,13 @@ public static class Exporter {
     private static List<Dictionary<string, object?>> ReadRowsFromDb(
         IDatabase db,
         YbindTable table) {
-        if (!db.TableExists(table.Table)) {
+        if (!db.TableExists(table.Table!)) {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
         }
         var fields = table.Fields.Where(f => !f.DoIgnore).ToList();
         var dbColumns = new HashSet<string>(
-            db.GetColumns(table.Table),
+            db.GetColumns(table.Table!),
             StringComparer.Ordinal);
         if (table.DoAutoColumns) {
             var declaredColumns = new HashSet<string>(
@@ -186,22 +186,22 @@ public static class Exporter {
             }
         }
         foreach (var field in fields) {
-            if (!dbColumns.Contains(field.Column)) {
+            if (!dbColumns.Contains(field.Column!)) {
                 throw new YamlbaothException(
                     $"column '{field.Column}' of table '{table.Table}' "
                     + "was not found in the database");
             }
         }
         var dbRows = db.ReadTable(
-            table.Table,
-            fields.Select(f => f.Column).ToList(),
-            table.PrimaryKeyFields.Select(f => f.Column).ToList());
+            table.Table!,
+            fields.Select(f => f.Column!).ToList(),
+            table.PrimaryKeyFields.Select(f => f.Column!).ToList());
         var result = dbRows
             .Select(dbRow => fields.ToDictionary(
                 f => f.Name!, f => dbRow[f.Column!]))
             .ToList();
         foreach (var row in result) {
-            ConstraintValidator.ValidateRow(table.Table, fields, row);
+            ConstraintValidator.ValidateRow(table.Table!, fields, row);
         }
         return result;
     }
@@ -223,17 +223,17 @@ public static class Exporter {
         }
 
         public List<Dictionary<string, object?>> ReadRows(YbindTable table) {
-            if (_rowCache.TryGetValue(table.Table, out var rows)) {
+            if (_rowCache.TryGetValue(table.Table!, out var rows)) {
                 return rows;
             }
             rows = ReadRowsFromDb(_db, table);
-            _rowCache[table.Table] = rows;
+            _rowCache[table.Table!] = rows;
             return rows;
         }
 
         public Dictionary<PkKey, List<Dictionary<string, object?>>> ChildGroups(
             YbindChild child) {
-            if (_groupCache.TryGetValue(child.Table, out var groups)) {
+            if (_groupCache.TryGetValue(child.Table!, out var groups)) {
                 return groups;
             }
             var childRows = ReadRows(child);
@@ -251,7 +251,7 @@ public static class Exporter {
                         new List<Dictionary<string, object?>> { row };
                 }
             }
-            _groupCache[child.Table] = groups;
+            _groupCache[child.Table!] = groups;
             return groups;
         }
     }

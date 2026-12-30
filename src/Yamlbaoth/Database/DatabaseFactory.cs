@@ -18,7 +18,7 @@ public static class DatabaseFactory {
             ?? throw new YamlbaothException("missing database provider");
         return provider switch {
             DatabaseProvider.Sqlite => SqliteConnectionFactory.Instance
-                .Connect(database.ConnectionString),
+                .Connect(database.ConnectionString!),
             _ => throw new YamlbaothException(
                 $"unsupported database provider '{provider}'"),
         };

@@ -22,7 +22,7 @@ public readonly struct PkKey : IEquatable<PkKey> {
     /// The key for a data-tree row, in the table's primary-key field order.
     /// </summary>
     public static PkKey FromTableRow(TableRow row, YbindTable table) {
-        var values = table.PrimaryKeyFields.Select(f => row[f.Name]).ToList();
+        var values = table.PrimaryKeyFields.Select(f => row[f.Name!]).ToList();
         return new PkKey(values);
     }
 
@@ -32,7 +32,7 @@ public readonly struct PkKey : IEquatable<PkKey> {
     public static PkKey FromDatabaseRow(
         IReadOnlyDictionary<string, object?> row,
         YbindTable table) {
-        var values = table.PrimaryKeyFields.Select(f => row[f.Column]).ToList();
+        var values = table.PrimaryKeyFields.Select(f => row[f.Column!]).ToList();
         return new PkKey(values);
     }
 
@@ -68,7 +68,7 @@ public readonly struct PkKey : IEquatable<PkKey> {
     public IReadOnlyList<ColumnValue> ToColumnValues(YbindTable table) {
         var values = _values;
         return table.PrimaryKeyFields
-            .Select((f, i) => new ColumnValue(f.Column, values[i]))
+            .Select((f, i) => new ColumnValue(f.Column!, values[i]))
             .ToList();
     }
 

@@ -49,7 +49,7 @@ public sealed record Ybind {
             connectionStringOverride ?? ybind.Database!.ConnectionString!;
         var connectionString =
             ResolveConnectionString(rawConnectionString, ybindDirectory);
-        var database = ybind.Database with {
+        var database = ybind.Database! with {
             ConnectionString = connectionString,
         };
         return ybind with {

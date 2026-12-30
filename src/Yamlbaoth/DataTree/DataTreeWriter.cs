@@ -52,8 +52,8 @@ public static class DataTreeWriter {
             .Where(f => !f.DoIgnore && !impliedFieldNames.Contains(f.Name!))) {
             // Field names are plain scalars; values are quoted in ValueNode.
             map.Children.Add(
-                new YamlScalarNode(field.Name),
-                ValueNode(row.Values[field.Name], field.Name!, field.Column!, table)
+                new YamlScalarNode(field.Name!),
+                ValueNode(row.Values[field.Name!], field.Name!, field.Column!, table)
             );
         }
         foreach (var key in row.Values.Keys.OrderBy(k => k, StringComparer.Ordinal)) {
@@ -87,7 +87,7 @@ public static class DataTreeWriter {
     /// </summary>
     private static HashSet<string> ImpliedFieldNames(YbindChild child) {
         var names = child.Fields
-            .Where(f => child.To.Contains(f.Column))
+            .Where(f => child.To.Contains(f.Column!))
             .Select(f => f.Name!)
             .ToList();
         return new HashSet<string>(names);
