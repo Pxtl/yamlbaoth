@@ -1,3 +1,4 @@
+using System.Linq;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -151,7 +152,7 @@ public static partial class YbindParser {
         }
         if (ybind.Database.Strategy is null) {
             throw new YamlbaothException("missing 'strategy'");
-        } else if (ybind.Database.Strategy != "InMemoryMerge") {
+        } else if (!DeploymentStrategy.All.Contains(ybind.Database.Strategy)) {
             throw new YamlbaothException(
                 $"unknown strategy '{ybind.Database.Strategy}'");
         }

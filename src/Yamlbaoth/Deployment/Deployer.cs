@@ -25,6 +25,7 @@ public static class Deployer {
         bool isDryRun = false) {
         using var db = DatabaseFactory.Create(
             ybind.Database!);
+        var strategy = DeploymentStrategies.Create(ybind.Database!.Strategy!);
         var reports = new List<TableDeployReport>();
         if (!isDryRun) {
             db.BeginTransaction();
@@ -43,7 +44,7 @@ public static class Deployer {
                     var tableRows = DataTreeReader.ReadDatasetFile(
                         dataTreePath,
                         table);
-                    DeployLevel(db, table, tableRows, isDryRun, reports);
+                    DeployLevel(db, table, tableRows, isDryRun, reports, strategy);
                 }
             }
             if (!isDryRun) {
@@ -65,15 +66,17 @@ public static class Deployer {
         YbindTable table,
         IReadOnlyList<TableRow> rows,
         bool isDryRun,
-        List<TableDeployReport> reports) {
-        reports.Add(DeployTable(db, table, rows, isDryRun));
+        List<TableDeployReport> reports,
+        IDeploymentStrategy strategy) {
+        reports.Add(DeployTable(db, table, rows, isDryRun, strategy));
         foreach (var child in table.Children) {
             DeployLevel(
                 db,
                 child,
                 FlattenChildRows(rows, table, child),
                 isDryRun,
-                reports);
+                reports,
+                strategy);
         }
     }
 
@@ -112,7 +115,8 @@ public static class Deployer {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<TableRow> ybdsRows,
-        bool isDryRun) {
+        bool isDryRun,
+        IDeploymentStrategy strategy) {
         if (!db.TableExists(table.Table!)) {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
@@ -134,102 +138,7 @@ public static class Deployer {
             }
         }
 
-        var dbRows = db.ReadTable(
-            table.Table!,
-            fields.Select(f => f.Column!).ToList(),
-            table.PrimaryKeyFields.Select(f => f.Column!).ToList());
-
-        var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromTableRow(row, table),
-            row => row);
-        var dbMap = dbRows.ToDictionary(
-            row => PkKey.FromDatabaseRow(row, table),
-            row => row);
-
-        // do-insert / do-update / do-delete are silent skips: when a flag is
-        // false the affected rows are simply left alone.
-        var toInsert = new List<TableRow>();
-        var toUpdate = new List<(TableRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
-        foreach (var entry in ybdsMap) {
-            if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
-                if (table.DoInsert) {
-                    toInsert.Add(entry.Value);
-                }
-                continue;
-            }
-            if (table.DoUpdate && RowDiffers(entry.Value, dbRow, fields)) {
-                toUpdate.Add((entry.Value, dbRow));
-            }
-        }
-
-        var toDelete = new List<PkKey>();
-        foreach (var entry in dbMap) {
-            if (!ybdsMap.ContainsKey(entry.Key) && table.DoDelete) {
-                toDelete.Add(entry.Key);
-            }
-        }
-
-        if (!isDryRun) {
-            if (toInsert.Count > 0) {
-                db.BulkInsert(
-                    table.Table!,
-                    fields.Select(f => f.Column!).ToList(),
-                    toInsert
-                        .Select(row => fields
-                            .Select(f => row[f.Name!])
-                            .ToList())
-                        .ToList());
-            }
-            if (toUpdate.Count > 0) {
-                var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
-                db.BulkUpdate(
-                    table.Table!,
-                    table.PrimaryKeyFields.Select(f => f.Column!).ToList(),
-                    nonPrimary.Select(f => f.Column!).ToList(),
-                    toUpdate
-                        .Select(entry => {
-                            var values = new List<object?>();
-                            foreach (var pk in table.PrimaryKeyFields) {
-                                values.Add(entry.Ybds[pk.Name!]);
-                            }
-                            foreach (var f in nonPrimary) {
-                                values.Add(entry.Ybds[f.Name!]);
-                            }
-                            return values;
-                        })
-                        .ToList());
-            }
-            if (toDelete.Count > 0) {
-                db.BulkDelete(
-                    table.Table!,
-                    table.PrimaryKeyFields.Select(f => f.Column!).ToList(),
-                    toDelete
-                        .Select(key => key.ToColumnValues(table)
-                            .Select(cv => cv.Value)
-                            .ToList())
-                        .ToList());
-            }
-        }
-
-        return new TableDeployReport(
-            table.Name!,
-            toInsert.Count,
-            toUpdate.Count,
-            toDelete.Count);
-    }
-
-    private static bool RowDiffers(
-        TableRow ybdsRow,
-        IReadOnlyDictionary<string, object?> dbRow,
-        IReadOnlyList<YbindField> fields) {
-        foreach (var field in fields) {
-            if (!RowValueComparer.ValuesEqual(
-                ybdsRow[field.Name!],
-                dbRow[field.Column!])) {
-                return true;
-            }
-        }
-        return false;
+        return strategy.Deploy(db, table, fields, ybdsRows, isDryRun);
     }
 
     /// <summary>

@@ -56,6 +56,23 @@ public sealed class SqliteDatabase : IDatabase {
         string tableReference,
         IReadOnlyList<string> columns,
         IReadOnlyList<string> orderByColumns) {
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        using var reader = OpenRowReader(
+            tableReference, columns, orderByColumns);
+        while (reader.MoveNext()) {
+            rows.Add(reader.Current);
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// Opens a forward-only reader over the given table, ordered by the given
+    /// columns.
+    /// </summary>
+    public ITableRowReader OpenRowReader(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<string> orderByColumns) {
         var quotedColumns = columns.Select(QuoteIdentifier).ToList();
         var orderBy = orderByColumns
             .Select(c => $"{QuoteIdentifier(c)} ASC")
@@ -65,18 +82,10 @@ public sealed class SqliteDatabase : IDatabase {
         if (orderBy.Count > 0) {
             sql += $"\nORDER BY {string.Join(", ", orderBy)}";
         }
-        using var cmd = _connection.CreateCommand();
+        var cmd = _connection.CreateCommand();
         cmd.CommandText = sql;
-        using var reader = cmd.ExecuteReader();
-        var rows = new List<Dictionary<string, object?>>();
-        while (reader.Read()) {
-            var row = new Dictionary<string, object?>();
-            for (var i = 0; i < columns.Count; i++) {
-                row[columns[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
-            }
-            rows.Add(row);
-        }
-        return rows;
+        var reader = cmd.ExecuteReader();
+        return new SqliteTableRowReader(reader, cmd, columns);
     }
 
     /// <summary>
@@ -221,6 +230,126 @@ public sealed class SqliteDatabase : IDatabase {
         Execute(sql, parameters);
     }
 
+    public (int Inserts, int Updates, int Deletes) MergeTable(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<IReadOnlyList<object?>> stagingRows,
+        bool doInsert,
+        bool doUpdate,
+        bool doDelete,
+        bool isDryRun) {
+        const string stagingName = "ybds_merge_staging";
+        var target = QuoteTableReference(tableReference);
+        var targetName = QuoteIdentifier(
+            SplitTableReference(tableReference).Table);
+        var sq = QuoteIdentifier(stagingName);
+        var cols = columns.Select(QuoteIdentifier).ToList();
+        var nonPk = columns
+            .Where(c => !primaryKeys.Contains(c))
+            .Select(QuoteIdentifier)
+            .ToList();
+        var pkEq = primaryKeys
+            .Select(pk => $"s.{QuoteIdentifier(pk)} = t.{QuoteIdentifier(pk)}")
+            .ToList();
+        var differs = nonPk
+            .Select(c => $"(s.{c} IS NOT t.{c})")
+            .ToList();
+        var pkEqT = primaryKeys
+            .Select(pk => $"s.{QuoteIdentifier(pk)} = {targetName}.{QuoteIdentifier(pk)}")
+            .ToList();
+        var differsT = nonPk
+            .Select(c => $"(s.{c} IS NOT {targetName}.{c})")
+            .ToList();
+
+        try {
+            ExecuteSql($"DROP TABLE IF EXISTS {sq}");
+            ExecuteSql(
+                $"CREATE TEMP TABLE {sq} AS SELECT {string.Join(", ", cols)} "
+                + $"FROM {target} WHERE 1=0");
+            if (stagingRows.Count > 0) {
+                var rowBlocks = new List<string>(stagingRows.Count);
+                var parameters = new List<SqliteParameter>();
+                var idx = 0;
+                foreach (var row in stagingRows) {
+                    var ph = new List<string>(row.Count);
+                    for (var i = 0; i < row.Count; i++) {
+                        var name = $"@p{idx++}";
+                        ph.Add(name);
+                        parameters.Add(
+                            new SqliteParameter(name, row[i] ?? DBNull.Value));
+                    }
+                    rowBlocks.Add($"({string.Join(", ", ph)})");
+                }
+                Execute(
+                    $"INSERT INTO {sq} ({string.Join(", ", cols)}) VALUES\n"
+                    + $"{string.Join(",\n", rowBlocks)}",
+                    parameters);
+            }
+
+            var inserts = 0;
+            var updates = 0;
+            var deletes = 0;
+
+            if (doInsert) {
+                inserts = ScalarInt(
+                    $"SELECT COUNT(*) FROM {sq} s WHERE NOT EXISTS "
+                    + $"(SELECT 1 FROM {target} t "
+                    + $"WHERE {string.Join(" AND ", pkEq)})");
+                if (!isDryRun && inserts > 0) {
+                    ExecuteSql(
+                        $"INSERT INTO {target} ({string.Join(", ", cols)}) "
+                        + $"SELECT {string.Join(", ", cols.Select(c => $"s.{c}"))} "
+                        + $"FROM {sq} s WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {target} t "
+                        + $"WHERE {string.Join(" AND ", pkEq)})");
+                }
+            }
+            if (doDelete) {
+                deletes = ScalarInt(
+                    $"SELECT COUNT(*) FROM {target} t WHERE NOT EXISTS "
+                    + $"(SELECT 1 FROM {sq} s "
+                    + $"WHERE {string.Join(" AND ", pkEq)})");
+                if (!isDryRun && deletes > 0) {
+                    ExecuteSql(
+                        $"DELETE FROM {target} WHERE NOT EXISTS "
+                        + $"(SELECT 1 FROM {sq} s "
+                        + $"WHERE {string.Join(" AND ", pkEqT)})");
+                }
+            }
+            if (doUpdate) {
+                updates = ScalarInt(
+                    $"SELECT COUNT(*) FROM {target} t JOIN {sq} s "
+                    + $"ON {string.Join(" AND ", pkEq)} "
+                    + $"WHERE {string.Join(" OR ", differs)}");
+                if (!isDryRun && updates > 0) {
+                    var sets = nonPk
+                        .Select(c => $"{c} = (SELECT s.{c} FROM {sq} s "
+                            + $"WHERE {string.Join(" AND ", pkEqT)})")
+                        .ToList();
+                    ExecuteSql(
+                        $"UPDATE {target} SET {string.Join(", ", sets)} "
+                        + $"WHERE EXISTS (SELECT 1 FROM {sq} s "
+                        + $"WHERE {string.Join(" AND ", pkEqT)} "
+                        + $"AND {string.Join(" OR ", differsT)})");
+                }
+            }
+
+            return (inserts, updates, deletes);
+        } finally {
+            ExecuteSql($"DROP TABLE IF EXISTS {sq}");
+        }
+    }
+
+    private int ScalarInt(string sql) {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = sql;
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+
+    private void ExecuteSql(string sql)
+        => Execute(sql, new List<SqliteParameter>());
+
     /// <summary>
     /// Starts a transaction spanning the whole operation.
     /// </summary>
@@ -272,6 +401,49 @@ public sealed class SqliteDatabase : IDatabase {
         => paramsPerRow == 0
             ? 1
             : Math.Max(1, SqliteMaxParameterCount / paramsPerRow);
+
+    /// <summary>
+    /// A forward-only, row-at-a-time wrapper over a <see cref="SqliteDataReader"/>.
+    /// </summary>
+    private sealed class SqliteTableRowReader : ITableRowReader {
+        private readonly SqliteDataReader _reader;
+        private readonly SqliteCommand _command;
+        private readonly IReadOnlyList<string> _columns;
+        private bool _disposed;
+        public IReadOnlyDictionary<string, object?> Current { get; private set; }
+            = null!;
+
+        public SqliteTableRowReader(
+            SqliteDataReader reader,
+            SqliteCommand command,
+            IReadOnlyList<string> columns) {
+            _reader = reader;
+            _command = command;
+            _columns = columns;
+        }
+
+        public bool MoveNext() {
+            var ok = _reader.Read();
+            if (ok) {
+                var row = new Dictionary<string, object?>(_columns.Count);
+                for (var i = 0; i < _columns.Count; i++) {
+                    row[_columns[i]] =
+                        _reader.IsDBNull(i) ? null : _reader.GetValue(i);
+                }
+                Current = row;
+            }
+            return ok;
+        }
+
+        public void Dispose() {
+            if (_disposed) {
+                return;
+            }
+            _disposed = true;
+            _reader.Dispose();
+            _command.Dispose();
+        }
+    }
 
     // MARK: - identifier handling
 
