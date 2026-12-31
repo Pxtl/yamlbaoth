@@ -10,6 +10,39 @@ using Yamlbaoth.YbindModel;
 /// </summary>
 public static class YbRawPipeline {
     /// <summary>
+    /// The layers in pipeline order: topological order by
+    /// <see cref="YbindLayer.DependsOn"/>, stable for independent layers.
+    /// Shared by the import/export pipeline.
+    /// </summary>
+    public static IReadOnlyList<YbindLayer> OrderLayers(
+        IList<YbindLayer> layers) {
+        layers ??= Array.Empty<YbindLayer>();
+        var byName = layers.ToDictionary(l => l.Name!, StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<YbindLayer>(layers.Count);
+        foreach (var layer in layers) {
+            Visit(layer.Name!, byName, visited, result);
+        }
+
+        return result;
+
+        static void Visit(
+            string name,
+            Dictionary<string, YbindLayer> byName,
+            HashSet<string> visited,
+            List<YbindLayer> result) {
+            if (!visited.Add(name)) {
+                return;
+            }
+            var layer = byName[name];
+            foreach (var dep in layer.DependsOn) {
+                Visit(dep, byName, visited, result);
+            }
+            result.Add(layer);
+        }
+    }
+
+    /// <summary>
     /// The ybind's tables in pipeline order: layers in topological order (by
     /// <see cref="YbindLayer.DependsOn"/>), then the tables within each layer
     /// in referenced-before-referencing order (a table before the tables that
@@ -22,32 +55,8 @@ public static class YbRawPipeline {
         }
 
         var result = new List<YbindTable>();
-        foreach (var layer in TopologicalLayers(ybind)) {
+        foreach (var layer in OrderLayers(ybind.Layers)) {
             result.AddRange(OrderTablesInLayer(layer));
-        }
-        return result;
-    }
-
-    private static IReadOnlyList<YbindLayer> TopologicalLayers(Ybind ybind) {
-        var layers = ybind.Layers ?? Array.Empty<YbindLayer>();
-        var remaining = new HashSet<string>(layers.Select(l => l.Name!));
-        var result = new List<YbindLayer>(layers.Count);
-
-        while (result.Count < layers.Count) {
-            var ready = layers.Where(l => remaining.Contains(l.Name!))
-                .Where(l => (l.DependsOn ?? Array.Empty<string>())
-                    .Where(d => d != l.Name!).All(d => !remaining.Contains(d)))
-                .ToList();
-
-            if (ready.Count == 0) {
-                throw new InvalidOperationException(
-                    $"Circular dependency in layer order: {string.Join(", ", remaining)}.");
-            }
-
-            foreach (var layer in ready) {
-                result.Add(layer);
-                remaining.Remove(layer.Name!);
-            }
         }
 
         return result;
