@@ -38,17 +38,17 @@ public static class Exporter {
         var parentRows = ctx.ReadRows(table);
         var childExports = new List<(
             YbindChild Child,
-            IReadOnlyList<IReadOnlyList<TableRow>> RowsPerParent)>();
+            IReadOnlyList<IReadOnlyList<YbdsRow>> RowsPerParent)>();
         foreach (var child in table.Children) {
             childExports.Add((child, ExportChildRows(ctx, table, child, parentRows)));
         }
-        var rows = new List<TableRow>();
+        var rows = new List<YbdsRow>();
         for (var i = 0; i < parentRows.Count; i++) {
-            var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
+            var childRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
             foreach (var (child, rowsPerParent) in childExports) {
                 childRows[child.Key] = rowsPerParent[i];
             }
-            rows.Add(new TableRow(
+            rows.Add(new YbdsRow(
                 new Dictionary<string, object?>(parentRows[i]),
                 childRows));
         }
@@ -59,7 +59,7 @@ public static class Exporter {
             rows);
     }
 
-    private static IReadOnlyList<IReadOnlyList<TableRow>> ExportChildRows(
+    private static IReadOnlyList<IReadOnlyList<YbdsRow>> ExportChildRows(
         ExportContext ctx,
         YbindTable table,
         YbindChild child,
@@ -104,17 +104,17 @@ public static class Exporter {
             }
         }
 
-        var nestedGroups = new Dictionary<PkKey, IReadOnlyList<TableRow>>();
+        var nestedGroups = new Dictionary<PkKey, IReadOnlyList<YbdsRow>>();
         foreach (var key in groupOrder) {
             nestedGroups[key] = groups[key]
                 .Select(row => BuildNestedRow(ctx, child, row))
                 .ToList();
         }
-        var result = new List<IReadOnlyList<TableRow>>();
+        var result = new List<IReadOnlyList<YbdsRow>>();
         foreach (var key in parentKeys) {
-            IReadOnlyList<TableRow> group;
+            IReadOnlyList<YbdsRow> group;
             if (!nestedGroups.TryGetValue(key, out group)) {
-                group = new List<TableRow>();
+                group = new List<YbdsRow>();
             }
             result.Add(group);
         }
@@ -122,26 +122,26 @@ public static class Exporter {
     }
 
     /// <summary>
-    /// Builds the nested <see cref="TableRow"/> for one database row of
+    /// Builds the nested <see cref="YbdsRow"/> for one database row of
     /// <paramref name="table"/>, attaching its children recursively.
     /// </summary>
-    private static TableRow BuildNestedRow(
+    private static YbdsRow BuildNestedRow(
         ExportContext ctx,
         YbindTable table,
         Dictionary<string, object?> row) {
-        var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
+        var childRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
         foreach (var child in table.Children) {
             childRows[child.Key] = ChildRowsForParent(ctx, table, child, row);
         }
-        return new TableRow(row, childRows);
+        return new YbdsRow(row, childRows);
     }
 
     /// <summary>
-    /// The nested <see cref="TableRow"/>s of the children of
+    /// The nested <see cref="YbdsRow"/>s of the children of
     /// <paramref name="parentRow"/> (a row of <paramref name="parentTable"/>),
     /// matched by the child's relation columns.
     /// </summary>
-    private static IReadOnlyList<TableRow> ChildRowsForParent(
+    private static IReadOnlyList<YbdsRow> ChildRowsForParent(
         ExportContext ctx,
         YbindTable parentTable,
         YbindChild child,

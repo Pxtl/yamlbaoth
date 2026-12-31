@@ -88,8 +88,8 @@ public static class RowValueComparer {
     /// primary key.
     /// </summary>
     public static int CompareRows(
-        TableRow left,
-        TableRow right,
+        YbdsRow left,
+        YbdsRow right,
         IReadOnlyList<string> primaryKeys) {
         foreach (var pk in primaryKeys) {
             var cmp = Compare(left[pk], right[pk]);

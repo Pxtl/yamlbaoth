@@ -14,7 +14,7 @@ public static class RowComparison {
     /// field, using strict value semantics.
     /// </summary>
     public static bool AreRowsDifferent(
-        TableRow ybdsRow,
+        YbdsRow ybdsRow,
         IReadOnlyDictionary<string, object?> dbRow,
         IReadOnlyList<YbindField> fields
     ) {

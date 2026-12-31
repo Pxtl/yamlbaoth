@@ -19,7 +19,7 @@ public static class DataTreeWriter {
     public static void WriteDatasetFile(
         string path,
         YbindTable table,
-        IReadOnlyList<TableRow> rows
+        IReadOnlyList<YbdsRow> rows
     ) {
         var dirPath = Path.GetDirectoryName(Path.GetFullPath(path));
         Directory.CreateDirectory(dirPath);
@@ -41,7 +41,7 @@ public static class DataTreeWriter {
     /// child rows.
     /// </summary>
     private static YamlMappingNode RenderRow(
-        TableRow row,
+        YbdsRow row,
         YbindTable table,
         HashSet<string> impliedFieldNames
     ) {

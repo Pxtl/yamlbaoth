@@ -65,7 +65,7 @@ public static class Deployer {
     private static void DeployLevel(
         IDatabase db,
         YbindTable table,
-        IReadOnlyList<TableRow> rows,
+        IReadOnlyList<YbdsRow> rows,
         bool isDryRun,
         List<TableDeployReport> reports,
         IDeploymentStrategy strategy
@@ -118,7 +118,7 @@ public static class Deployer {
     private static TableDeployReport DeployTable(
         IDatabase db,
         YbindTable table,
-        IReadOnlyList<TableRow> ybdsRows,
+        IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun,
         IDeploymentStrategy strategy
     ) {
@@ -153,8 +153,8 @@ public static class Deployer {
     /// relation columns (<see cref="YbindChild.To"/>) filled from the parent
     /// row's relation columns (<see cref="YbindChild.From"/>).
     /// </summary>
-    private static IReadOnlyList<TableRow> FlattenChildRows(
-        IReadOnlyList<TableRow> tableRows,
+    private static IReadOnlyList<YbdsRow> FlattenChildRows(
+        IReadOnlyList<YbdsRow> tableRows,
         YbindTable table,
         YbindChild childTable
     ) {
@@ -164,7 +164,7 @@ public static class Deployer {
         var childFieldByColumn = childTable.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
-        var resultRows = new List<TableRow>();
+        var resultRows = new List<YbdsRow>();
         foreach (var parentRow in tableRows) {
             if (!parentRow.ChildRows.TryGetValue(
                 childTable.Key,
@@ -180,7 +180,7 @@ public static class Deployer {
                         parentRow.Values[
                             parentFieldByColumn[childTable.From[i]].Name!];
                 }
-                resultRows.Add(new TableRow(values, childRow.ChildRows));
+                resultRows.Add(new YbdsRow(values, childRow.ChildRows));
             }
         }
         var pkFields = childTable.PrimaryKeyFields.ToList();
@@ -191,7 +191,7 @@ public static class Deployer {
     }
 
     private static void AddAutoColumns(
-        IReadOnlyList<TableRow> rows,
+        IReadOnlyList<YbdsRow> rows,
         YbindTable table,
         List<YbindField> fields
     ) {

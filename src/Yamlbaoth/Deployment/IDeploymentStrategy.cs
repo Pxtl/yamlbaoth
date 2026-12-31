@@ -24,6 +24,6 @@ public interface IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<TableRow> ybdsRows,
+        IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun);
 }

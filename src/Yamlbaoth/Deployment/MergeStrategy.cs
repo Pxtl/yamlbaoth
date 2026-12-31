@@ -17,7 +17,7 @@ public sealed class MergeStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<TableRow> ybdsRows,
+        IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun
     ) {
         var columns = fields.Select(f => f.Column!).ToList();

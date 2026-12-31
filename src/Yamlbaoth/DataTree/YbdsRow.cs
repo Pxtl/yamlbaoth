@@ -3,9 +3,9 @@ namespace Yamlbaoth.DataTree;
 /// <summary>
 /// One row of a table's data-tree file: the row's field values plus its nested
 /// child rows. Any row can have children, so the data tree is n-level: a
-/// child row is itself a <see cref="TableRow"/> and may carry its own children.
+/// child row is itself a <see cref="YbdsRow"/> and may carry its own children.
 /// </summary>
-public sealed class TableRow {
+public sealed class YbdsRow {
     public IReadOnlyDictionary<string, object?> Values { get; }
 
     /// <summary>
@@ -14,13 +14,13 @@ public sealed class TableRow {
     /// the relation columns are not present, since their values are implied
     /// from the parent row.
     /// </summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<TableRow>> ChildRows {
+    public IReadOnlyDictionary<string, IReadOnlyList<YbdsRow>> ChildRows {
         get;
     }
 
-    public TableRow(
+    public YbdsRow(
         IReadOnlyDictionary<string, object?> values,
-        IReadOnlyDictionary<string, IReadOnlyList<TableRow>> childRows) {
+        IReadOnlyDictionary<string, IReadOnlyList<YbdsRow>> childRows) {
         Values = values;
         ChildRows = childRows;
     }

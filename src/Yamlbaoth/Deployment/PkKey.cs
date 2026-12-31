@@ -21,7 +21,7 @@ public readonly struct PkKey : IEquatable<PkKey> {
     /// <summary>
     /// The key for a data-tree row, in the table's primary-key field order.
     /// </summary>
-    public static PkKey FromTableRow(TableRow row, YbindTable table) {
+    public static PkKey FromYbdsRow(YbdsRow row, YbindTable table) {
         var values = table.PrimaryKeyFields.Select(f => row[f.Name!]).ToList();
         return new PkKey(values);
     }
