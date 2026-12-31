@@ -18,7 +18,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
         IReadOnlyList<YbindField> fields,
         IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun
-        ) {
+    ) {
         var dbRows = db.ReadTable(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),

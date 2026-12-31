@@ -17,7 +17,7 @@ public static class RowComparison {
         TableRow ybdsRow,
         IReadOnlyDictionary<string, object?> dbRow,
         IReadOnlyList<YbindField> fields
-        ) {
+    ) {
         foreach (var field in fields) {
             if (!RowValueComparer.ValuesEqual(
                 ybdsRow[field.Name!],

@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace Yamlbaoth.Tests;
@@ -126,6 +127,56 @@ public class DeployerTests {
         + "  label: \"beta\"\n"
         + "- id: 3\n"
         + "  label: \"gamma\"\n";
+
+    // 2000 rows x 2 columns = 4000 bound parameters, over SQLite's
+    // per-statement max (999), so the bulk insert must be chunked.
+    [Fact]
+    public void Deploy_InMemoryMerge_Chunks_Large_Inserts() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind();
+        const int n = 2000;
+        var sb = new StringBuilder();
+        for (var i = 1; i <= n; i++) {
+            sb.Append($"- id: {i}\n  label: \"r{i}\"\n");
+        }
+        fx.WriteData(sb.ToString());
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(n);
+        fx.ReadDb().Should().HaveCount(n);
+    }
+
+    // 2000 rows x 1 primary key = 2000 bound parameters (> 999), so the bulk
+    // delete must be chunked.
+    [Fact]
+    public void Deploy_InMemoryMerge_Chunks_Large_Deletes() {
+        using var fx = new Fixture();
+        const int n = 2000;
+        using (var conn = new SqliteConnection($"Data Source={fx.DbPath}")) {
+            conn.Open();
+            using (var cmd = conn.CreateCommand()) {
+                cmd.CommandText =
+                    "CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)";
+                cmd.ExecuteNonQuery();
+            }
+            using (var cmd = conn.CreateCommand()) {
+                cmd.CommandText =
+                    "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 "
+                    + "FROM r WHERE n < 2000) "
+                    + "INSERT INTO main.items (id, label) SELECT n, 'r' || n FROM r";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        fx.WriteYbind();
+        fx.WriteData("");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Deletes.Should().Be(n);
+        fx.ReadDb().Should().HaveCount(0);
+    }
 
     [Fact]
     public void Deploy_InsertsNewRows() {

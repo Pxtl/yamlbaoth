@@ -23,7 +23,7 @@ public static class Deployer {
     public static DeployResult Deploy(
         Ybind ybind,
         bool isDryRun = false
-        ) {
+    ) {
         using var db = DatabaseFactory.Create(
             ybind.Database!);
         var strategy = DeploymentStrategies.Create(ybind.Database!.Strategy!);
@@ -69,7 +69,7 @@ public static class Deployer {
         bool isDryRun,
         List<TableDeployReport> reports,
         IDeploymentStrategy strategy
-        ) {
+    ) {
         reports.Add(DeployTable(db, table, rows, isDryRun, strategy));
         foreach (var child in table.Children) {
             DeployLevel(
@@ -88,7 +88,7 @@ public static class Deployer {
     /// </summary>
     private static IEnumerable<YbindLayer> TopologicalOrder(
         IList<YbindLayer> layers
-        ) {
+    ) {
         var byName = layers
             .ToDictionary(l => l.Name!, StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -121,7 +121,7 @@ public static class Deployer {
         IReadOnlyList<TableRow> ybdsRows,
         bool isDryRun,
         IDeploymentStrategy strategy
-        ) {
+    ) {
         if (!db.TableExists(table.Table!)) {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
@@ -157,7 +157,7 @@ public static class Deployer {
         IReadOnlyList<TableRow> tableRows,
         YbindTable table,
         YbindChild childTable
-        ) {
+    ) {
         var parentFieldByColumn = table.Fields
             .Where(f => !f.DoIgnore)
             .ToDictionary(f => f.Column);
@@ -194,7 +194,7 @@ public static class Deployer {
         IReadOnlyList<TableRow> rows,
         YbindTable table,
         List<YbindField> fields
-        ) {
+    ) {
         if (!table.DoAutoColumns) {
             return;
         }
