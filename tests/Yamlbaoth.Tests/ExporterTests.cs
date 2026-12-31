@@ -70,7 +70,7 @@ public class ExporterTests {
                 + "  strategy: InMemoryMerge\n");
         }
 
-        public IReadOnlyList<TableRow> ReadData(YbindTable table)
+        public IReadOnlyList<YbdsRow> ReadData(YbindTable table)
             => DataTreeReader.ReadDatasetFile(DataPath, table);
 
         public static YbindTable ItemsTable()

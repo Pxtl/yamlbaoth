@@ -19,7 +19,7 @@ public static class DataTreeReader {
     /// Reads the dataset at <paramref name="path"/> for <paramref name="table"/>.
     /// The file must exist; an empty file is an empty table.
     /// </summary>
-    public static IReadOnlyList<TableRow> ReadDatasetFile(
+    public static IReadOnlyList<YbdsRow> ReadDatasetFile(
         string path,
         YbindTable table
     ) {
@@ -38,7 +38,7 @@ public static class DataTreeReader {
         var root = stream.Documents.Count == 0 ? null : stream.Documents[0].RootNode;
         if (root is null
             || (root is YamlScalarNode emptyScalar && emptyScalar.Value == "")) {
-            return Array.Empty<TableRow>();
+            return Array.Empty<YbdsRow>();
         }
         if (!(root is YamlSequenceNode seq)) {
             throw Fail(
@@ -47,7 +47,7 @@ public static class DataTreeReader {
             );
         }
 
-        var rows = new List<TableRow>();
+        var rows = new List<YbdsRow>();
         foreach (var child in seq.Children) {
             rows.Add(ParseRow(child, table, parent: null));
         }
@@ -67,7 +67,7 @@ public static class DataTreeReader {
     /// columns (its <see cref="YbindChild.To"/> columns) are implied from the
     /// parent row and are not read from the file.
     /// </summary>
-    private static TableRow ParseRow(
+    private static YbdsRow ParseRow(
         YamlNode node,
         YbindTable table,
         YbindTable? parent
@@ -132,11 +132,11 @@ public static class DataTreeReader {
                 );
             }
         }
-        var childRows = new Dictionary<string, IReadOnlyList<TableRow>>();
+        var childRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
         foreach (var (key, childNode) in childNodes) {
             childRows[key] = ParseChildRows(childNode, childByKey[key], table, values);
         }
-        return new TableRow(values, childRows);
+        return new YbdsRow(values, childRows);
     }
 
     /// <summary>
@@ -144,7 +144,7 @@ public static class DataTreeReader {
     /// and sorting the rows by the child's primary key (excluding the implied
     /// relation columns).
     /// </summary>
-    private static IReadOnlyList<TableRow> ParseChildRows(
+    private static IReadOnlyList<YbdsRow> ParseChildRows(
         YamlNode node,
         YbindChild child,
         YbindTable parent,
@@ -166,7 +166,7 @@ public static class DataTreeReader {
             }
         }
         var impliedFieldNames = ImpliedFieldNames(child, parent);
-        var rows = new List<TableRow>();
+        var rows = new List<YbdsRow>();
         foreach (var entry in seq.Children) {
             rows.Add(ParseRow(entry, child, parent));
         }
@@ -306,13 +306,13 @@ public static class DataTreeReader {
     /// Sorts <paramref name="rows"/> in place by the table's primary key
     /// columns, ascending.
     /// </summary>
-    public static void SortRows(List<TableRow> rows, YbindTable table) {
+    public static void SortRows(List<YbdsRow> rows, YbindTable table) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
         rows.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkNames));
     }
 
     private static void ValidateUniqueKeys(
-        IReadOnlyList<TableRow> rows,
+        IReadOnlyList<YbdsRow> rows,
         YbindTable table,
         IReadOnlyList<string> pkNames
     ) {
@@ -340,7 +340,7 @@ public static class DataTreeReader {
     }
 
     private static void ValidateChildUniqueKeys(
-        IReadOnlyList<TableRow> rows,
+        IReadOnlyList<YbdsRow> rows,
         YbindChild child,
         YbindTable parent,
         IReadOnlyList<string> pkNames

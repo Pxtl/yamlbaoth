@@ -41,8 +41,8 @@ public class DataTreeWriterTests {
             Fields = fields,
         };
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<TableRow>> NoChildren
-        => new Dictionary<string, IReadOnlyList<TableRow>>();
+    private static IReadOnlyDictionary<string, IReadOnlyList<YbdsRow>> NoChildren
+        => new Dictionary<string, IReadOnlyList<YbdsRow>>();
 
     [Fact]
     public void WriteThenRead_RoundTripsValuesAndTypes() {
@@ -54,14 +54,14 @@ public class DataTreeWriterTests {
             Field("active"),
             Field("note"));
         var rows = new[] {
-            new TableRow(new Dictionary<string, object?> {
+            new YbdsRow(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["count"] = 1.5,
                 ["label"] = "alpha",
                 ["active"] = true,
                 ["note"] = null,
             }, NoChildren),
-            new TableRow(new Dictionary<string, object?> {
+            new YbdsRow(new Dictionary<string, object?> {
                 ["id"] = 2L,
                 ["count"] = 2.25,
                 ["label"] = "bêta",
@@ -77,7 +77,7 @@ public class DataTreeWriterTests {
         read.Should().HaveCount(2);
         foreach (var (readRow, row) in read.Zip(rows)) {
             foreach (var field in table.Fields) {
-                TableRow.ValuesEqual(
+                YbdsRow.ValuesEqual(
                         readRow.Values[field.Name!],
                         row.Values[field.Name!])
                     .Should()
@@ -93,10 +93,10 @@ public class DataTreeWriterTests {
         using var dir = new TempDir();
         var table = Table(Field("id", true));
         var rows = new[] {
-            new TableRow(
+            new YbdsRow(
                 new Dictionary<string, object?> { ["id"] = 2L },
                 NoChildren),
-            new TableRow(
+            new YbdsRow(
                 new Dictionary<string, object?> { ["id"] = 1L },
                 NoChildren),
         };
@@ -115,7 +115,7 @@ public class DataTreeWriterTests {
         using var dir = new TempDir();
         var table = Table(Field("id", true), Field("data"));
         var rows = new[] {
-            new TableRow(new Dictionary<string, object?> {
+            new YbdsRow(new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["data"] = new byte[] { 1 },
             }, NoChildren),
@@ -152,20 +152,20 @@ public class DataTreeWriterTests {
             Children = new[] { child },
         };
         var rows = new[] {
-            new TableRow(
+            new YbdsRow(
                 new Dictionary<string, object?> {
                     ["id"] = 1L,
                     ["label"] = "alpha",
                 },
-                new Dictionary<string, IReadOnlyList<TableRow>> {
+                new Dictionary<string, IReadOnlyList<YbdsRow>> {
                     [child.Key] = new[] {
-                        new TableRow(
+                        new YbdsRow(
                             new Dictionary<string, object?> {
                                 ["id"] = 1L,
                                 ["label"] = "t1",
                             },
                             NoChildren),
-                        new TableRow(
+                        new YbdsRow(
                             new Dictionary<string, object?> {
                                 ["id"] = 2L,
                                 ["label"] = "t2",
@@ -224,21 +224,21 @@ public class DataTreeWriterTests {
             Children = new[] { child },
         };
         var rows = new[] {
-            new TableRow(
+            new YbdsRow(
                 new Dictionary<string, object?> {
                     ["id"] = 1L,
                     ["label"] = "alpha",
                 },
-                new Dictionary<string, IReadOnlyList<TableRow>> {
+                new Dictionary<string, IReadOnlyList<YbdsRow>> {
                     [child.Key] = new[] {
-                        new TableRow(
+                        new YbdsRow(
                             new Dictionary<string, object?> {
                                 ["id"] = 1L,
                                 ["label"] = "t1",
                             },
-                            new Dictionary<string, IReadOnlyList<TableRow>> {
+                            new Dictionary<string, IReadOnlyList<YbdsRow>> {
                                 [grandchild.Key] = new[] {
-                                    new TableRow(
+                                    new YbdsRow(
                                         new Dictionary<string, object?> {
                                             ["id"] = 1L,
                                             ["label"] = "g1",

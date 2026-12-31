@@ -16,7 +16,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<TableRow> ybdsRows,
+        IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun
     ) {
         var dbRows = db.ReadTable(
@@ -24,14 +24,14 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
             fields.Select(f => f.Column!).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column!).ToList());
         var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromTableRow(row, table),
+            row => PkKey.FromYbdsRow(row, table),
             row => row);
         var dbMap = dbRows.ToDictionary(
             row => PkKey.FromDatabaseRow(row, table),
             row => row);
 
-        var toInsert = new List<TableRow>();
-        var toUpdate = new List<(TableRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
+        var toInsert = new List<YbdsRow>();
+        var toUpdate = new List<(YbdsRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
         foreach (var entry in ybdsMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {

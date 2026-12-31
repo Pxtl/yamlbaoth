@@ -17,7 +17,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<TableRow> ybdsRows,
+        IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun
     ) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
@@ -90,7 +90,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
     // tree's total ordering, so the two-pointer walk is consistent.
     private static int ComparePk(
         IReadOnlyDictionary<string, object?> targetRow,
-        TableRow ybdsRow,
+        YbdsRow ybdsRow,
         YbindTable table
     ) {
         foreach (var field in table.PrimaryKeyFields) {
@@ -108,7 +108,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        TableRow ybdsRow
+        YbdsRow ybdsRow
     ) {
         db.InsertRow(
             table.Table!,
@@ -120,7 +120,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        TableRow ybdsRow
+        YbdsRow ybdsRow
     ) {
         var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
         var values = nonPrimary
