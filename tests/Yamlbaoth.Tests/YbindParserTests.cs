@@ -419,6 +419,24 @@ public class YbindParserTests {
     }
 
     [Fact]
+    public void ParseText_RowReaderStrategy_Accepted() {
+        var yaml = Valid.Replace(
+            "  strategy: InMemoryMerge\n",
+            "  strategy: RowReader\n");
+        var file = Parse(yaml);
+        file.Database!.Strategy.Should().Be("RowReader");
+    }
+
+    [Fact]
+    public void ParseText_MergeStrategy_Accepted() {
+        var yaml = Valid.Replace(
+            "  strategy: InMemoryMerge\n",
+            "  strategy: Merge\n");
+        var file = Parse(yaml);
+        file.Database!.Strategy.Should().Be("Merge");
+    }
+
+    [Fact]
     public void ParseText_NonBooleanDoInsert_Throws() {
         var yaml = Valid.Replace(
             "        fields:\n",

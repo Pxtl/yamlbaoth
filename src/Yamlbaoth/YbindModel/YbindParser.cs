@@ -1,3 +1,4 @@
+using System.Linq;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -111,7 +112,8 @@ public static partial class YbindParser {
     }
 
     private static YbindField? InferPrimaryKeyField(
-        IList<YbindField> fields) {
+        IList<YbindField> fields
+    ) {
         if (fields.Count == 0) {
             return null;
         }
@@ -151,7 +153,7 @@ public static partial class YbindParser {
         }
         if (ybind.Database.Strategy is null) {
             throw new YamlbaothException("missing 'strategy'");
-        } else if (ybind.Database.Strategy != "InMemoryMerge") {
+        } else if (!DeploymentStrategy.All.Contains(ybind.Database.Strategy)) {
             throw new YamlbaothException(
                 $"unknown strategy '{ybind.Database.Strategy}'");
         }
@@ -261,7 +263,8 @@ public static partial class YbindParser {
     /// Validates that the layer dependency graph is acyclic.
     /// </summary>
     private static void ValidateLayerDependencies(
-        IList<YbindLayer> layers) {
+        IList<YbindLayer> layers
+    ) {
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var byName = layers.ToDictionary(
@@ -275,7 +278,8 @@ public static partial class YbindParser {
             string name,
             Dictionary<string, YbindLayer> byName,
             HashSet<string> visited,
-            HashSet<string> visiting) {
+            HashSet<string> visiting
+            ) {
             if (visiting.Contains(name)) {
                 throw new YamlbaothException(
                     $"layer dependency cycle involving '{name}'");
@@ -294,7 +298,8 @@ public static partial class YbindParser {
 
     private static void ValidateChildDeclarations(
         YbindTable table,
-        IList<YbindTable> layerTables) {
+        IList<YbindTable> layerTables
+    ) {
         var topLevel = new HashSet<string>(
             layerTables.Select(t => t.Table!));
         var childParents = new Dictionary<string, string>();

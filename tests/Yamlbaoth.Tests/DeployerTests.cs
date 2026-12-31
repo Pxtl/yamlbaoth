@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace Yamlbaoth.Tests;
@@ -25,12 +26,15 @@ public class DeployerTests {
             cmd.ExecuteNonQuery();
         }
 
-        public void InsertRow(int id, string? label) {
+        public void InsertRow(
+            int id, string? label,
+            string pkColumn = "id", string labelColumn = "label") {
             using var conn = new SqliteConnection($"Data Source={DbPath}");
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "INSERT INTO main.items (id, label) VALUES ($id, $label)";
+                $"INSERT INTO main.items ({pkColumn}, {labelColumn}) "
+                + "VALUES ($id, $label)";
             cmd.Parameters.AddWithValue("$id", id);
             cmd.Parameters.AddWithValue(
                 "$label", label is null ? (object)DBNull.Value : label);
@@ -42,7 +46,9 @@ public class DeployerTests {
             string doUpdate = "true",
             string doDelete = "true",
             string? labelType = null,
-            string? labelNullable = null) {
+            string? labelNullable = null,
+            string strategy = "InMemoryMerge",
+            string pkColumn = "id", string labelColumn = "label") {
             File.WriteAllText(YbindPath,
                 "yamlbaoth-version: 1.0.0\n"
                 + "data-tree-directory-path: data\n"
@@ -56,10 +62,10 @@ public class DeployerTests {
                 + $"        do-delete: {doDelete}\n"
                 + "        fields:\n"
                 + "          - name: id\n"
-                + "            column: id\n"
+                + $"            column: {pkColumn}\n"
                 + "            is-primary: true\n"
                 + "          - name: label\n"
-                + "            column: label\n"
+                + $"            column: {labelColumn}\n"
                 + (labelType is null
                     ? ""
                     : $"            type: {labelType}\n")
@@ -69,7 +75,7 @@ public class DeployerTests {
                 + "database:\n"
                 + "  provider: sqlite\n"
                 + $"  connection-string: \"Data Source={DbPath}\"\n"
-                + "  strategy: InMemoryMerge\n");
+                + $"  strategy: {strategy}\n");
         }
 
         public void WriteData(string yaml) {
@@ -79,11 +85,13 @@ public class DeployerTests {
                 yaml);
         }
 
-        public IReadOnlyList<(long Id, string? Label)> ReadDb() {
+        public IReadOnlyList<(long Id, string? Label)> ReadDb(
+            string pkColumn = "id", string labelColumn = "label") {
             using var conn = new SqliteConnection($"Data Source={DbPath}");
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, label FROM main.items ORDER BY id";
+            cmd.CommandText = $"SELECT {pkColumn}, {labelColumn} "
+                + $"FROM main.items ORDER BY {pkColumn}";
             using var reader = cmd.ExecuteReader();
             var rows = new List<(long, string?)>();
             while (reader.Read()) {
@@ -119,6 +127,56 @@ public class DeployerTests {
         + "  label: \"beta\"\n"
         + "- id: 3\n"
         + "  label: \"gamma\"\n";
+
+    // 2000 rows x 2 columns = 4000 bound parameters, over SQLite's
+    // per-statement max (999), so the bulk insert must be chunked.
+    [Fact]
+    public void Deploy_InMemoryMerge_Chunks_Large_Inserts() {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind();
+        const int n = 2000;
+        var sb = new StringBuilder();
+        for (var i = 1; i <= n; i++) {
+            sb.Append($"- id: {i}\n  label: \"r{i}\"\n");
+        }
+        fx.WriteData(sb.ToString());
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(n);
+        fx.ReadDb().Should().HaveCount(n);
+    }
+
+    // 2000 rows x 1 primary key = 2000 bound parameters (> 999), so the bulk
+    // delete must be chunked.
+    [Fact]
+    public void Deploy_InMemoryMerge_Chunks_Large_Deletes() {
+        using var fx = new Fixture();
+        const int n = 2000;
+        using (var conn = new SqliteConnection($"Data Source={fx.DbPath}")) {
+            conn.Open();
+            using (var cmd = conn.CreateCommand()) {
+                cmd.CommandText =
+                    "CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)";
+                cmd.ExecuteNonQuery();
+            }
+            using (var cmd = conn.CreateCommand()) {
+                cmd.CommandText =
+                    "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 "
+                    + "FROM r WHERE n < 2000) "
+                    + "INSERT INTO main.items (id, label) SELECT n, 'r' || n FROM r";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        fx.WriteYbind();
+        fx.WriteData("");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Deletes.Should().Be(n);
+        fx.ReadDb().Should().HaveCount(0);
+    }
 
     [Fact]
     public void Deploy_InsertsNewRows() {
@@ -521,5 +579,148 @@ public class DeployerTests {
 
         action.Should().Throw<YamlbaothException>()
             .WithMessage("*label*not nullable*");
+    }
+
+    private static void AssertFullReconcile(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.InsertRow(2, "stale-b");
+        fx.InsertRow(3, "stale-c");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n"
+            + "- id: 4\n  label: \"delta\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(1);
+        result.Tables[0].Updates.Should().Be(1);
+        result.Tables[0].Deletes.Should().Be(1);
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "beta"),
+            (Id: 4L, Label: "delta"),
+        });
+    }
+
+    private static void AssertDryRun(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.InsertRow(2, "stale-b");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n"
+            + "- id: 3\n  label: \"gamma\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath), isDryRun: true);
+
+        result.Tables[0].Inserts.Should().Be(1);
+        result.Tables[0].Updates.Should().Be(1);
+        result.Tables[0].Deletes.Should().Be(0);
+        fx.ReadDb().Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "stale-b"),
+        });
+    }
+
+    private static void AssertIdempotent(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.WriteYbind(strategy: strategy);
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n");
+        Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath), isDryRun: true);
+
+        result.Tables[0].Inserts.Should().Be(0);
+        result.Tables[0].Updates.Should().Be(0);
+        result.Tables[0].Deletes.Should().Be(0);
+    }
+
+    [Fact]
+    public void InMemoryMerge_Deploy_FullReconcile() =>
+        AssertFullReconcile("InMemoryMerge");
+
+    [Fact]
+    public void RowReader_Deploy_FullReconcile() =>
+        AssertFullReconcile("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_FullReconcile() =>
+        AssertFullReconcile("Merge");
+
+    [Fact]
+    public void RowReader_Deploy_DryRun_MakesNoChanges() =>
+        AssertDryRun("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_DryRun_MakesNoChanges() =>
+        AssertDryRun("Merge");
+
+    [Fact]
+    public void RowReader_Deploy_AfterDeploy_IsIdempotent() =>
+        AssertIdempotent("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_AfterDeploy_IsIdempotent() =>
+        AssertIdempotent("Merge");
+
+    private static void AssertNullLabel(string strategy) {
+        using var fx = new Fixture();
+        fx.CreateDb("CREATE TABLE main.items (id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha");
+        fx.WriteYbind(labelNullable: "true", strategy: strategy);
+        fx.WriteData("- id: 1\n  label: null\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Updates.Should().Be(1);
+        fx.ReadDb().Should().ContainSingle()
+            .Which.Label.Should().BeNull();
+    }
+
+    [Fact]
+    public void InMemoryMerge_Deploy_NullLabel() =>
+        AssertNullLabel("InMemoryMerge");
+
+    [Fact]
+    public void RowReader_Deploy_NullLabel() =>
+        AssertNullLabel("RowReader");
+
+    [Fact]
+    public void Merge_Deploy_NullLabel() =>
+        AssertNullLabel("Merge");
+
+    [Fact]
+    public void RowReader_Deploy_RenamedPkColumn_FullReconcile() {
+        using var fx = new Fixture();
+        fx.CreateDb(
+            "CREATE TABLE main.items "
+            + "(item_id INTEGER PRIMARY KEY, label TEXT)");
+        fx.InsertRow(1, "alpha", pkColumn: "item_id");
+        fx.InsertRow(2, "stale-b", pkColumn: "item_id");
+        fx.InsertRow(3, "stale-c", pkColumn: "item_id");
+        fx.WriteYbind(strategy: "RowReader", pkColumn: "item_id");
+        fx.WriteData(
+            "- id: 1\n  label: \"alpha\"\n"
+            + "- id: 2\n  label: \"beta\"\n"
+            + "- id: 4\n  label: \"delta\"\n");
+
+        var result = Deployer.Deploy(Ybind.Build(fx.YbindPath));
+
+        result.Tables[0].Inserts.Should().Be(1);
+        result.Tables[0].Updates.Should().Be(1);
+        result.Tables[0].Deletes.Should().Be(1);
+        fx.ReadDb(pkColumn: "item_id").Should().BeEquivalentTo(new[] {
+            (Id: 1L, Label: "alpha"),
+            (Id: 2L, Label: "beta"),
+            (Id: 4L, Label: "delta"),
+        });
     }
 }

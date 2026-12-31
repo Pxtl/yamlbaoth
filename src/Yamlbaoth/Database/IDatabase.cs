@@ -25,12 +25,50 @@ public interface IDatabase : IDisposable {
         IReadOnlyList<string> orderByColumns);
 
     /// <summary>
+    /// Opens a forward-only, row-at-a-time reader over the given table,
+    /// ordered by the given columns. Used by the RowReader deployment
+    /// strategy to co-iterate with the data tree without materializing the
+    /// full table.
+    /// </summary>
+    ITableRowReader OpenRowReader(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<string> orderByColumns);
+
+    /// <summary>
+    /// Merges <paramref name="stagingRows"/> (the data-tree rows, in
+    /// <paramref name="columns"/> order) into the target table within the SQL
+    /// server. Returns the insert/update/delete counts. When
+    /// <paramref name="isDryRun"/> is true, the counts are computed but no
+    /// changes are applied.
+    /// </summary>
+    (int Inserts, int Updates, int Deletes) MergeTable(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<IReadOnlyList<object?>> stagingRows,
+        bool doInsert,
+        bool doUpdate,
+        bool doDelete,
+        bool isDryRun);
+
+    /// <summary>
     /// Inserts the given rows into the given table.
     /// </summary>
     void BulkInsert(
         string tableReference,
         IReadOnlyList<string> columns,
         IReadOnlyList<IReadOnlyList<object?>> rows);
+
+    /// <summary>
+    /// Inserts a single row into the given table. Implementations without a
+    /// native single-row insert may delegate to
+    /// <see cref="BulkInsert"/>.
+    /// </summary>
+    void InsertRow(
+        string tableReference,
+        IReadOnlyList<string> columns,
+        IReadOnlyList<object?> values);
 
     /// <summary>
     /// Updates the row with the given primary-key values.
@@ -58,6 +96,16 @@ public interface IDatabase : IDisposable {
         string tableReference,
         IReadOnlyList<string> primaryKeys,
         IReadOnlyList<IReadOnlyList<object?>> rows);
+
+    /// <summary>
+    /// Deletes the single row with the given primary-key values.
+    /// Implementations without a native single-row delete may delegate to
+    /// <see cref="BulkDelete"/>.
+    /// </summary>
+    void DeleteRow(
+        string tableReference,
+        IReadOnlyList<string> primaryKeys,
+        IReadOnlyList<object?> primaryKeyValues);
 
     /// <summary>
     /// Begins a transaction.
