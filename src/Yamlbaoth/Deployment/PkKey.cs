@@ -19,10 +19,11 @@ public readonly struct PkKey : IEquatable<PkKey> {
     }
 
     /// <summary>
-    /// The key for a data-tree row, in the table's primary-key field order.
+    /// The key for a data-tree row (column-name-keyed), in the table's
+    /// primary-key column order.
     /// </summary>
     public static PkKey FromYbdsRow(YbdsRow row, YbindTable table) {
-        var values = table.PrimaryKeyFields.Select(f => row[f.Name!]).ToList();
+        var values = table.PrimaryKeyFields.Select(f => row[f.Column!]).ToList();
         return new PkKey(values);
     }
 

@@ -31,7 +31,9 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
             row => row);
 
         var toInsert = new List<YbdsRow>();
-        var toUpdate = new List<(YbdsRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
+        var toUpdate = new List<(
+            YbdsRow Ybds,
+            IReadOnlyDictionary<string, object?> Db)>();
         foreach (var entry in ybdsMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {
@@ -58,7 +60,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
                     table.Table!,
                     fields.Select(f => f.Column!).ToList(),
                     toInsert
-                        .Select(row => fields.Select(f => row[f.Name!]).ToList())
+                        .Select(row => fields.Select(f => row[f.Column!]).ToList())
                         .ToList());
             }
             if (toUpdate.Count > 0) {
@@ -71,10 +73,10 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
                         .Select(entry => {
                             var values = new List<object?>();
                             foreach (var pk in table.PrimaryKeyFields) {
-                                values.Add(entry.Ybds[pk.Name!]);
+                                values.Add(entry.Ybds[pk.Column!]);
                             }
                             foreach (var f in nonPrimary) {
-                                values.Add(entry.Ybds[f.Name!]);
+                                values.Add(entry.Ybds[f.Column!]);
                             }
                             return values;
                         })

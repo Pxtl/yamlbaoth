@@ -20,12 +20,11 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IReadOnlyList<YbdsRow> ybdsRows,
         bool isDryRun
     ) {
-        var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
         var pkColumns = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var columns = fields.Select(f => f.Column!).ToList();
 
         var sortedYbds = ybdsRows.ToList();
-        sortedYbds.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkNames));
+        sortedYbds.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkColumns));
 
         var insertCt = 0;
         var updateCt = 0;
@@ -90,13 +89,13 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
     // tree's total ordering, so the two-pointer walk is consistent.
     private static int ComparePk(
         IReadOnlyDictionary<string, object?> targetRow,
-        YbdsRow ybdsRow,
+        YbdsRow dataRow,
         YbindTable table
     ) {
         foreach (var field in table.PrimaryKeyFields) {
             var cmp = RowValueComparer.Compare(
                 targetRow[field.Column!],
-                ybdsRow[field.Name!]);
+                dataRow[field.Column!]);
             if (cmp != 0) {
                 return cmp;
             }
@@ -108,26 +107,26 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        YbdsRow ybdsRow
+        YbdsRow dataRow
     ) {
         db.InsertRow(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
-            fields.Select(f => ybdsRow[f.Name!]).ToList());
+            fields.Select(f => dataRow[f.Column!]).ToList());
     }
 
     private static void Update(
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        YbdsRow ybdsRow
+        YbdsRow dataRow
     ) {
         var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
         var values = nonPrimary
-            .Select(f => new ColumnValue(f.Column!, ybdsRow[f.Name!]))
+            .Select(f => new ColumnValue(f.Column!, dataRow[f.Column!]))
             .ToList();
         var primaryKeys = table.PrimaryKeyFields
-            .Select(f => new ColumnValue(f.Column!, ybdsRow[f.Name!]))
+            .Select(f => new ColumnValue(f.Column!, dataRow[f.Column!]))
             .ToList();
         db.UpdateRow(table.Table!, values, primaryKeys);
     }

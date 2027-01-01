@@ -111,7 +111,15 @@ public static class Deployer {
             }
         }
 
-        return strategy.Deploy(db, table, fields, ybdsRows, isDryRun);
+        // The strategy deploys the column-name-keyed rows (the YbRawTable):
+        // the field-name-keyed data-tree rows converted to column names.
+        var columnRows = ybdsRows
+            .Select(row => new YbdsRow(
+                fields.ToDictionary(f => f.Column!, f => row[f.Name!]),
+                row.ChildRows))
+            .ToList();
+        var ybRawTable = new YbRawTable(table, columnRows);
+        return strategy.Deploy(db, table, fields, ybRawTable.Rows, isDryRun);
     }
 
     /// <summary>

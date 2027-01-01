@@ -20,7 +20,7 @@ public static class RowComparison {
     ) {
         foreach (var field in fields) {
             if (!RowValueComparer.ValuesEqual(
-                ybdsRow[field.Name!],
+                ybdsRow[field.Column!],
                 dbRow[field.Column!])) {
                 return true;
             }

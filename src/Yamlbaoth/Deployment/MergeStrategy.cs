@@ -23,7 +23,7 @@ public sealed class MergeStrategy : IDeploymentStrategy {
         var columns = fields.Select(f => f.Column!).ToList();
         var primaryKeys = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var stagingRows = ybdsRows
-            .Select(row => fields.Select(f => row[f.Name!]).ToList())
+            .Select(row => fields.Select(f => row[f.Column!]).ToList())
             .ToList();
 
         var (inserts, updates, deletes) = db.MergeTable(
