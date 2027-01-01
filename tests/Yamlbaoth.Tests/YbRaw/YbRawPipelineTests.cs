@@ -16,7 +16,7 @@ public class YbRawPipelineTests {
             }
         };
 
-        var names = YbRawPipeline.BuildShoppingList(ybind).Select(t => t.Name!).ToList();
+        var names = YbRawPipeline.BuildTopologicallySortedDataRequestList(ybind).Select(t => t.Name!).ToList();
 
         names.Should().Equal("A", "B");
     }
@@ -34,7 +34,7 @@ public class YbRawPipelineTests {
             Layers = { new YbindLayer { Name = "l", Tables = { parent } } }
         };
 
-        var names = YbRawPipeline.BuildShoppingList(ybind).Select(t => t.Name!).ToList();
+        var names = YbRawPipeline.BuildTopologicallySortedDataRequestList(ybind).Select(t => t.Name!).ToList();
 
         names.Should().Equal("P", "C");
     }
@@ -47,7 +47,7 @@ public class YbRawPipelineTests {
             Layers = { new YbindLayer { Name = "l", Tables = { first, second } } }
         };
 
-        var names = YbRawPipeline.BuildShoppingList(ybind).Select(t => t.Name!).ToList();
+        var names = YbRawPipeline.BuildTopologicallySortedDataRequestList(ybind).Select(t => t.Name!).ToList();
 
         names.Should().Equal("First", "Second");
     }

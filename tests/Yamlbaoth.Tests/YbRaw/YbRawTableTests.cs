@@ -48,19 +48,25 @@ public class YbRawTableTests {
     }
 
     [Fact]
-    public void FindByPrimary_ReturnsMatchingRow() {
-        var raw = new YbRawTable(Table(), new[] { Row(1L, "North"), Row(2L, "South") });
+    public void Rows_SortedByPrimaryKey_ForwardOnly() {
+        var raw = new YbRawTable(
+            Table(),
+            new[] { Row(2L, "South"), Row(1L, "North") });
 
-        raw.FindByPrimary(2L).Should().Be(raw.Rows[1]);
-        raw.FindByPrimary(99L).Should().BeNull();
+        // The master list is sorted by primary key (forward-only iteration).
+        raw.Rows.Select(r => r["Id"]).Should().Equal(1L, 2L);
+        raw.Rows.Select(r => r["Name"]).Should().Equal("North", "South");
     }
 
     [Fact]
-    public void FindByColumn_ReturnsRowsWithValue() {
+    public void BuildForeignKeyIndex_LooksUpByColumnTuple() {
         var raw = new YbRawTable(Table(), new[] { Row(1L, "North"), Row(2L, "South") });
+        var nameField = raw.Table.Fields.Single(f => f.Name == "Name");
 
-        raw.FindByColumn("Name", "South").Should().HaveCount(1);
-        raw.FindByColumn("Name", "South").Single().Should().Be(raw.Rows[1]);
-        raw.FindByColumn("Name", "Nowhere").Should().BeEmpty();
+        // A foreign-key index over the Name column: a hashtable keyed by the
+        // column value -> the row, the way a database index works.
+        var index = raw.BuildForeignKeyIndex(new[] { nameField });
+        index.Count.Should().Be(2);
+        index["South"].Should().Be(raw.Rows[1]);
     }
 }

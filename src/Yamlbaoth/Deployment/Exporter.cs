@@ -20,7 +20,7 @@ public static class Exporter {
         using var db = DatabaseFactory.Create(
             ybind.Database!);
         var ctx = new ExportContext(db);
-        foreach (var layer in YbRawPipeline.OrderLayers(ybind.Layers)) {
+        foreach (var layer in YbRawPipeline.SortLayers(ybind.Layers)) {
             var layerPath = layer.IsDirectory
                 ? Path.Combine(
                     ybind.DataTreeDirectoryPath,

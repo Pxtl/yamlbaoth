@@ -4,67 +4,84 @@ using Yamlbaoth.DataTree;
 using Yamlbaoth.YbindModel;
 
 /// <summary>
-/// A per-table intermediate in the import/export pipeline: the table's schema
-/// (<see cref="Table"/>), its flat rows (<see cref="Rows"/>), and lookup indexes
-/// so references can be resolved by primary key or by a relation column
-/// (TASK-004).
+/// A per-table intermediate in the import/export pipeline: the table's
+/// column-schema (<see cref="Table"/>), its flat rows (<see cref="Rows"/>), and
+/// a foreign-key index (<see cref="BuildForeignKeyIndex"/>) for reference
+/// resolution (TASK-004).
 ///
-/// For a single-tier (no-alias) ybds, a <see cref="YbRawTable"/> is equivalent
-/// to the current YbDs table (the same columns and rows); the pipeline builds
-/// one per table and deploys or exports it.
+/// A YbRawTable is forward-only, not a search structure: the master list is
+/// sorted by primary key and iterated linearly, never searched. A referencing
+/// (child) row resolves its reference via <see cref="BuildForeignKeyIndex"/>,
+/// a hashtable built the way a database index works.
+///
+/// For the trivial case — a single-tier ybds (no child nesting) with columns
+/// keyed by field name (no column aliasing, as the YbDs does) — a YbRawTable
+/// is equivalent to the current YbDs table (the same columns and rows).
 /// </summary>
 public sealed class YbRawTable {
-    private readonly Dictionary<string, YbdsRow> _byPrimaryKey;
-
     public YbRawTable(YbindTable table, IEnumerable<YbdsRow> rows) {
         Table = table ?? throw new ArgumentNullException(nameof(table));
-        Rows = rows?.ToList() ?? throw new ArgumentNullException(nameof(rows));
-        _byPrimaryKey = BuildPrimaryKeyIndex();
+        var source = rows?.ToList()
+            ?? throw new ArgumentNullException(nameof(rows));
+        Rows = SortByPrimary(source);
     }
 
-    /// <summary>The table's schema.</summary>
+    /// <summary>The table's column-schema.</summary>
     public YbindTable Table { get; }
 
-    /// <summary>The table's flat rows (one per record).</summary>
+    /// <summary>
+    /// The table's flat rows (the master list), sorted by primary key; iterate
+    /// forward only.
+    /// </summary>
     public IReadOnlyList<YbdsRow> Rows { get; }
 
     /// <summary>The table's primary key fields, in schema order.</summary>
     public IReadOnlyList<YbindField> PrimaryKeyFields => Table.PrimaryKeyFields;
 
     /// <summary>
-    /// The row whose primary key values match <paramref name="keyValues"/>
-    /// (given in <see cref="PrimaryKeyFields"/> order), or null when none matches.
+    /// Builds a foreign-key index over the table's rows, the way a database
+    /// index works: a hashtable from the value of the given columns (the
+    /// "column tuple") to the row. A referencing (child) row resolves its
+    /// reference by looking up the referenced (parent) row by its key columns.
+    /// This is the only index a YbRawTable carries; the master list itself is
+    /// forward-only.
     /// </summary>
-    public YbdsRow? FindByPrimary(params object?[] keyValues) {
-        if (keyValues.Length != PrimaryKeyFields.Count) {
-            throw new ArgumentException(
-                $"Expected {PrimaryKeyFields.Count} primary key value(s); got {keyValues.Length}.",
-                nameof(keyValues));
-        }
-
-        return _byPrimaryKey.TryGetValue(KeyOf(keyValues), out var row) ? row : null;
-    }
-
-    /// <summary>
-    /// The rows whose <paramref name="columnName"/> value equals
-    /// <paramref name="value"/> (a relation-column lookup, for reference
-    /// resolution).
-    /// </summary>
-    public IReadOnlyList<YbdsRow> FindByColumn(string columnName, object? value) =>
-        Rows.Where(row => Equals(row[columnName], value)).ToList();
-
-    private Dictionary<string, YbdsRow> BuildPrimaryKeyIndex() {
-        var index = new Dictionary<string, YbdsRow>();
-        if (PrimaryKeyFields.Count == 0) {
-            return index;
-        }
-
+    /// <remarks>
+    /// The key is a placeholder (the given columns' values, joined); the exact
+    /// key form — a column tuple, or a Name tuple once columns have Names — is
+    /// to be decided.
+    /// </remarks>
+    public IReadOnlyDictionary<string, YbdsRow> BuildForeignKeyIndex(
+        IReadOnlyList<YbindField> columns) {
+        columns ??= Array.Empty<YbindField>();
+        var index = new Dictionary<string, YbdsRow>(StringComparer.Ordinal);
         foreach (var row in Rows) {
-            var keyValues = PrimaryKeyFields.Select(f => row[f.Name!]).ToArray();
-            index[KeyOf(keyValues)] = row;
+            index[KeyOf(columns.Select(c => row[c.Name!]).ToArray())] = row;
         }
 
         return index;
+    }
+
+    private IReadOnlyList<YbdsRow> SortByPrimary(IReadOnlyList<YbdsRow> rows) {
+        var sorted = rows.ToList();
+        sorted.Sort((a, b) => CompareByPrimary(a, b));
+        return sorted;
+    }
+
+    private int CompareByPrimary(YbdsRow a, YbdsRow b) {
+        foreach (var field in PrimaryKeyFields) {
+            // Ordinal on the string form: a stable total order. The primary
+            // key is unique, so this is a deterministic sort; typed ordering
+            // (numeric vs string) can be refined once it is needed.
+            var cmp = string.CompareOrdinal(
+                a[field.Name!]?.ToString() ?? string.Empty,
+                b[field.Name!]?.ToString() ?? string.Empty);
+            if (cmp != 0) {
+                return cmp;
+            }
+        }
+
+        return 0;
     }
 
     private static string KeyOf(object?[] values) =>

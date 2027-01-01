@@ -33,7 +33,7 @@ public static class Deployer {
             db.BeginTransaction();
         }
         try {
-            foreach (var layer in YbRawPipeline.OrderLayers(ybind.Layers)) {
+            foreach (var layer in YbRawPipeline.SortLayers(ybind.Layers)) {
                 var layerPath = layer.IsDirectory
                     ? Path.Combine(
                         ybind.DataTreeDirectoryPath,

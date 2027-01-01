@@ -3,19 +3,17 @@ namespace Yamlbaoth.YbRaw;
 using Yamlbaoth.YbindModel;
 
 /// <summary>
-/// Builds the pipeline's "shopping list" from a ybind: the ordered list of
+/// Builds the pipeline's data-request list from a ybind: the ordered list of
 /// tables the import/export pipeline processes, shared by both pipelines.
-/// This replaces the duplicated topological-order logic in the Exporter and
+/// This replaces the duplicated topological-sort logic in the Exporter and
 /// Deployer.
 /// </summary>
 public static class YbRawPipeline {
     /// <summary>
-    /// The layers in pipeline order: topological order by
-    /// <see cref="YbindLayer.DependsOn"/>, stable for independent layers.
-    /// Shared by the import/export pipeline.
+    /// The layers topologically sorted by <see cref="YbindLayer.DependsOn"/>,
+    /// stable for independent layers. Shared by the import/export pipeline.
     /// </summary>
-    public static IReadOnlyList<YbindLayer> OrderLayers(
-        IList<YbindLayer> layers) {
+    public static IReadOnlyList<YbindLayer> SortLayers(IList<YbindLayer> layers) {
         layers ??= Array.Empty<YbindLayer>();
         var byName = layers.ToDictionary(l => l.Name!, StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -43,26 +41,28 @@ public static class YbRawPipeline {
     }
 
     /// <summary>
-    /// The ybind's tables in pipeline order: layers in topological order (by
-    /// <see cref="YbindLayer.DependsOn"/>), then the tables within each layer
-    /// in referenced-before-referencing order (a table before the tables that
-    /// reference it via a child relation). Ties keep declaration order, so the
-    /// list is stable.
+    /// The ybind's tables in pipeline order, as the list of data requests the
+    /// pipeline makes: layers topologically sorted (by <see
+    /// cref="YbindLayer.DependsOn"/>), then the tables within each layer
+    /// referenced-before-referencing (a table before the tables that reference
+    /// it via a child relation). Ties keep declaration order, so the list is
+    /// stable.
     /// </summary>
-    public static IReadOnlyList<YbindTable> BuildShoppingList(Ybind ybind) {
+    public static IReadOnlyList<YbindTable> BuildTopologicallySortedDataRequestList(
+        Ybind ybind) {
         if (ybind is null) {
             throw new ArgumentNullException(nameof(ybind));
         }
 
         var result = new List<YbindTable>();
-        foreach (var layer in OrderLayers(ybind.Layers)) {
-            result.AddRange(OrderTablesInLayer(layer));
+        foreach (var layer in SortLayers(ybind.Layers)) {
+            result.AddRange(SortTablesInLayer(layer));
         }
 
         return result;
     }
 
-    private static IReadOnlyList<YbindTable> OrderTablesInLayer(YbindLayer layer) {
+    private static IReadOnlyList<YbindTable> SortTablesInLayer(YbindLayer layer) {
         var result = new List<YbindTable>();
         foreach (var table in layer.Tables) {
             AddTableWithChildren(table, result);
