@@ -74,7 +74,7 @@ public sealed class YbRawTable {
     private IReadOnlyList<YbRawRow> SortByPrimary(IReadOnlyList<YbRawRow> rows) {
         var sorted = rows.ToList();
         var pkColumns = PrimaryKeyFields.Select(f => f.Column!).ToList();
-        sorted.Sort((a, b) => RowValueComparer.CompareRows(a.Values, b.Values, pkColumns));
+        sorted.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkColumns));
         return sorted;
     }
 

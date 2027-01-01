@@ -175,7 +175,7 @@ public static class DataTreeReader {
             .Select(f => f.Name!)
             .ToList();
         rows.Sort((a, b) =>
-            RowValueComparer.CompareRows(a.Values, b.Values, pkNames));
+            RowValueComparer.CompareRows(a, b, pkNames));
         ValidateChildUniqueKeys(rows, child, parent, pkNames);
         return rows;
     }
@@ -310,7 +310,7 @@ public static class DataTreeReader {
     public static void SortRows(List<YbdsRow> rows, YbindTable table) {
         var pkNames = table.PrimaryKeyFields.Select(f => f.Name!).ToList();
         rows.Sort((a, b) =>
-            RowValueComparer.CompareRows(a.Values, b.Values, pkNames));
+            RowValueComparer.CompareRows(a, b, pkNames));
     }
 
     private static void ValidateUniqueKeys(

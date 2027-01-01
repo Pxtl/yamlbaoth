@@ -8,17 +8,8 @@ namespace Yamlbaoth.YbRaw;
 /// field-name-keyed and carries nested children. A YbRawRow is flat: child
 /// rows are handled at the table level, not carried per row.
 /// </summary>
-public sealed class YbRawRow {
-    /// <summary>The row's column values, keyed by column name.</summary>
-    public IReadOnlyDictionary<string, object?> Values { get; }
-
-    public YbRawRow(IReadOnlyDictionary<string, object?> values) {
-        Values = values;
+public sealed class YbRawRow : YbRowBase {
+    public YbRawRow(IReadOnlyDictionary<string, object?> values)
+        : base(values) {
     }
-
-    /// <summary>
-    /// Gets the value of a column, or null when the column is not in the row.
-    /// </summary>
-    public object? this[string columnName]
-        => Values.TryGetValue(columnName, out var value) ? value : null;
 }

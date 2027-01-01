@@ -87,22 +87,19 @@ public static class RowValueComparer {
     /// <see cref="Compare"/> per key. Reused wherever rows must be ordered by
     /// primary key. Missing keys compare as null.
     /// </summary>
-    public static int CompareRows(
-        IReadOnlyDictionary<string, object?> left,
-        IReadOnlyDictionary<string, object?> right,
-        IReadOnlyList<string> primaryKeys) {
+    public static int CompareRows<T>(
+        T left,
+        T right,
+        IReadOnlyList<string> primaryKeys)
+        where T : YbRowBase {
         foreach (var pk in primaryKeys) {
-            var cmp = Compare(ValueOf(left, pk), ValueOf(right, pk));
+            var cmp = Compare(left[pk], right[pk]);
             if (cmp != 0) {
                 return cmp;
             }
         }
         return 0;
     }
-
-    private static object? ValueOf(
-        IReadOnlyDictionary<string, object?> row, string key)
-        => row.TryGetValue(key, out var value) ? value : null;
 
     private static int CompareBlobs(byte[] a, byte[] b) {
         var len = Math.Min(a.Length, b.Length);

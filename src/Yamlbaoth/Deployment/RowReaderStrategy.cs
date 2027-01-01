@@ -26,7 +26,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
 
         var sortedRaw = rawRows.ToList();
         sortedRaw.Sort((a, b) =>
-            RowValueComparer.CompareRows(a.Values, b.Values, pkColumns));
+            RowValueComparer.CompareRows(a, b, pkColumns));
 
         var insertCt = 0;
         var updateCt = 0;
