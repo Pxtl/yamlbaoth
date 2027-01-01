@@ -1,10 +1,10 @@
 ---
 id: TASK-014
 title: YbRawTable intermediate + order-aware pipeline stages
-status: To Do
+status: Done
 assignee: []
 created_date: 2026-12-30 20:48:32
-updated_date: 2026-12-30 20:48:32
+updated_date: 2027-01-01T20:27:23Z
 labels: []
 dependencies:
   - TASK-001
@@ -50,7 +50,7 @@ This is a prerequisite for TASK-004 (inter-ybds references), which adds the `Thi
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 build succeeds without warnings
-- [ ] #2 automated test coverage of new functionality
-- [ ] #3 automated tests pass
+- [x] #1 build succeeds without warnings
+- [x] #2 automated test coverage of new functionality
+- [x] #3 automated tests pass
 <!-- DOD:END -->
