@@ -14,9 +14,12 @@ using Yamlbaoth.YbindModel;
 /// (child) row resolves its reference via <see cref="BuildForeignKeyIndex"/>,
 /// a hashtable built the way a database index works.
 ///
-/// For the trivial case — a single-tier ybds (no child nesting) with columns
-/// keyed by field name (no column aliasing, as the YbDs does) — a YbRawTable
-/// is equivalent to the current YbDs table (the same columns and rows).
+/// For the trivial case — a single-tier ybds (no child nesting) with no column
+/// aliasing (each column's name equals its field name) — a YbRawTable is
+/// equivalent to the current YbDs table (the same columns and rows). The
+/// YbRawTable keys its columns by column name (the raw key, which always
+/// exists), not by field name (an alias that, for inter-ybds relation columns,
+/// may not exist).
 /// </summary>
 public sealed class YbRawTable {
     public YbRawTable(YbindTable table, IEnumerable<YbdsRow> rows) {
@@ -30,8 +33,8 @@ public sealed class YbRawTable {
     public YbindTable Table { get; }
 
     /// <summary>
-    /// The table's flat rows (the master list), sorted by primary key; iterate
-    /// forward only.
+    /// The table's flat rows (the master list), keyed by column name and
+    /// sorted by primary key; iterate forward only.
     /// </summary>
     public IReadOnlyList<YbdsRow> Rows { get; }
 
@@ -56,7 +59,7 @@ public sealed class YbRawTable {
         columns ??= Array.Empty<YbindField>();
         var index = new Dictionary<string, YbdsRow>(StringComparer.Ordinal);
         foreach (var row in Rows) {
-            index[KeyOf(columns.Select(c => row[c.Name!]).ToArray())] = row;
+            index[KeyOf(columns.Select(c => row[c.Column!]).ToArray())] = row;
         }
 
         return index;
@@ -74,8 +77,8 @@ public sealed class YbRawTable {
             // key is unique, so this is a deterministic sort; typed ordering
             // (numeric vs string) can be refined once it is needed.
             var cmp = string.CompareOrdinal(
-                a[field.Name!]?.ToString() ?? string.Empty,
-                b[field.Name!]?.ToString() ?? string.Empty);
+                a[field.Column!]?.ToString() ?? string.Empty,
+                b[field.Column!]?.ToString() ?? string.Empty);
             if (cmp != 0) {
                 return cmp;
             }
