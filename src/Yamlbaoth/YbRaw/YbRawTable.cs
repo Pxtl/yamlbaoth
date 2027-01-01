@@ -65,26 +65,17 @@ public sealed class YbRawTable {
         return index;
     }
 
+    /// <summary>
+    /// Sorts <paramref name="rows"/> by the table's primary key (ascending,
+    /// nulls first), using the data-tree value ordering (see
+    /// <see cref="RowValueComparer.CompareRows"/>) so the order matches the
+    /// data tree's primary-key sort.
+    /// </summary>
     private IReadOnlyList<YbdsRow> SortByPrimary(IReadOnlyList<YbdsRow> rows) {
         var sorted = rows.ToList();
-        sorted.Sort((a, b) => CompareByPrimary(a, b));
+        var pkColumns = PrimaryKeyFields.Select(f => f.Column!).ToList();
+        sorted.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkColumns));
         return sorted;
-    }
-
-    private int CompareByPrimary(YbdsRow a, YbdsRow b) {
-        foreach (var field in PrimaryKeyFields) {
-            // Ordinal on the string form: a stable total order. The primary
-            // key is unique, so this is a deterministic sort; typed ordering
-            // (numeric vs string) can be refined once it is needed.
-            var cmp = string.CompareOrdinal(
-                a[field.Column!]?.ToString() ?? string.Empty,
-                b[field.Column!]?.ToString() ?? string.Empty);
-            if (cmp != 0) {
-                return cmp;
-            }
-        }
-
-        return 0;
     }
 
     private static string KeyOf(object?[] values) =>
