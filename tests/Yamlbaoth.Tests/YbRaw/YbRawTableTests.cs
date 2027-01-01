@@ -1,15 +1,11 @@
-using Yamlbaoth.DataTree;
 using Yamlbaoth.YbindModel;
 using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Tests.YbRaw;
 
 public class YbRawTableTests {
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<YbdsRow>> NoChildren =
-        new Dictionary<string, IReadOnlyList<YbdsRow>>();
-
-    private static YbdsRow Row(object id, string name) =>
-        new(new Dictionary<string, object?> { ["Id"] = id, ["Name"] = name }, NoChildren);
+    private static YbRawRow Row(object id, string name) =>
+        new(new Dictionary<string, object?> { ["Id"] = id, ["Name"] = name });
 
     private static YbindTable Table() {
         var table = new YbindTable { Name = "Region", Table = "Region" };

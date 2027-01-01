@@ -1,6 +1,7 @@
 using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
+using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Deployment;
 
@@ -17,14 +18,15 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<YbdsRow> ybdsRows,
+        IReadOnlyList<YbRawRow> rawRows,
         bool isDryRun
     ) {
         var pkColumns = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
         var columns = fields.Select(f => f.Column!).ToList();
 
-        var sortedYbds = ybdsRows.ToList();
-        sortedYbds.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkColumns));
+        var sortedRaw = rawRows.ToList();
+        sortedRaw.Sort((a, b) =>
+            RowValueComparer.CompareRows(a.Values, b.Values, pkColumns));
 
         var insertCt = 0;
         var updateCt = 0;
@@ -35,9 +37,9 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IReadOnlyDictionary<string, object?>? targetRow =
             targetHasRow ? reader.Current : null;
 
-        foreach (var ybdsRow in sortedYbds) {
+        foreach (var rawRow in sortedRaw) {
             // Target rows strictly before this ybds row have no match: delete.
-            while (targetHasRow && ComparePk(targetRow!, ybdsRow, table) < 0) {
+            while (targetHasRow && ComparePk(targetRow!, rawRow, table) < 0) {
                 if (table.DoDelete) {
                     if (!isDryRun) {
                         Delete(db, table, targetRow!);
@@ -48,11 +50,11 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
                 targetRow = targetHasRow ? reader.Current : null;
             }
 
-            if (targetHasRow && ComparePk(targetRow!, ybdsRow, table) == 0) {
+            if (targetHasRow && ComparePk(targetRow!, rawRow, table) == 0) {
                 if (table.DoUpdate && RowComparison.AreRowsDifferent(
-                    ybdsRow, targetRow!, fields)) {
+                    rawRow, targetRow!, fields)) {
                     if (!isDryRun) {
-                        Update(db, table, fields, ybdsRow);
+                        Update(db, table, fields, rawRow);
                     }
                     updateCt += 1;
                 }
@@ -62,7 +64,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
                 // No target row with this PK (or target exhausted): insert.
                 if (table.DoInsert) {
                     if (!isDryRun) {
-                        Insert(db, table, fields, ybdsRow);
+                        Insert(db, table, fields, rawRow);
                     }
                     insertCt += 1;
                 }
@@ -89,7 +91,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
     // tree's total ordering, so the two-pointer walk is consistent.
     private static int ComparePk(
         IReadOnlyDictionary<string, object?> targetRow,
-        YbdsRow dataRow,
+        YbRawRow dataRow,
         YbindTable table
     ) {
         foreach (var field in table.PrimaryKeyFields) {
@@ -107,7 +109,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        YbdsRow dataRow
+        YbRawRow dataRow
     ) {
         db.InsertRow(
             table.Table!,
@@ -119,7 +121,7 @@ public sealed class RowReaderStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        YbdsRow dataRow
+        YbRawRow dataRow
     ) {
         var nonPrimary = fields.Where(f => f.IsPrimary != true).ToList();
         var values = nonPrimary

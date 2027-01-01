@@ -1,6 +1,7 @@
 using PxtlCa.Collections;
 using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
+using Yamlbaoth.YbRaw;
 using Yamlbaoth.YbindModel;
 
 namespace Yamlbaoth.Deployment;
@@ -19,10 +20,10 @@ public readonly struct PkKey : IEquatable<PkKey> {
     }
 
     /// <summary>
-    /// The key for a data-tree row (column-name-keyed), in the table's
+    /// The key for a raw-table row (column-name-keyed), in the table's
     /// primary-key column order.
     /// </summary>
-    public static PkKey FromYbdsRow(YbdsRow row, YbindTable table) {
+    public static PkKey FromYbRawRow(YbRawRow row, YbindTable table) {
         var values = table.PrimaryKeyFields.Select(f => row[f.Column!]).ToList();
         return new PkKey(values);
     }

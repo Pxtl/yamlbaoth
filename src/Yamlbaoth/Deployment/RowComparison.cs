@@ -1,4 +1,5 @@
 using Yamlbaoth.DataTree;
+using Yamlbaoth.YbRaw;
 using Yamlbaoth.YbindModel;
 
 namespace Yamlbaoth.Deployment;
@@ -10,17 +11,17 @@ namespace Yamlbaoth.Deployment;
 /// </summary>
 public static class RowComparison {
     /// <summary>
-    /// Whether the data-tree row and the target row differ on any non-ignored
+    /// Whether the raw-table row and the target row differ on any non-ignored
     /// field, using strict value semantics.
     /// </summary>
     public static bool AreRowsDifferent(
-        YbdsRow ybdsRow,
+        YbRawRow rawRow,
         IReadOnlyDictionary<string, object?> dbRow,
         IReadOnlyList<YbindField> fields
     ) {
         foreach (var field in fields) {
             if (!RowValueComparer.ValuesEqual(
-                ybdsRow[field.Column!],
+                rawRow[field.Column!],
                 dbRow[field.Column!])) {
                 return true;
             }

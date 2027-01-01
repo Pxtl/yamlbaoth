@@ -114,9 +114,8 @@ public static class Deployer {
         // The strategy deploys the column-name-keyed rows (the YbRawTable):
         // the field-name-keyed data-tree rows converted to column names.
         var columnRows = ybdsRows
-            .Select(row => new YbdsRow(
-                fields.ToDictionary(f => f.Column!, f => row[f.Name!]),
-                row.ChildRows))
+            .Select(row => new YbRawRow(
+                fields.ToDictionary(f => f.Column!, f => row[f.Name!])))
             .ToList();
         var ybRawTable = new YbRawTable(table, columnRows);
         return strategy.Deploy(db, table, fields, ybRawTable.Rows, isDryRun);
@@ -162,7 +161,7 @@ public static class Deployer {
         var pkFields = childTable.PrimaryKeyFields.ToList();
         var pkNames = pkFields.Select(f => f.Name!).ToList();
         resultRows.Sort((a, b) =>
-            RowValueComparer.CompareRows(a, b, pkNames));
+            RowValueComparer.CompareRows(a.Values, b.Values, pkNames));
         return resultRows;
     }
 

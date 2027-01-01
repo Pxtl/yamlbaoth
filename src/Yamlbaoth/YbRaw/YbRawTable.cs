@@ -22,7 +22,7 @@ using Yamlbaoth.YbindModel;
 /// may not exist).
 /// </summary>
 public sealed class YbRawTable {
-    public YbRawTable(YbindTable table, IEnumerable<YbdsRow> rows) {
+    public YbRawTable(YbindTable table, IEnumerable<YbRawRow> rows) {
         Table = table ?? throw new ArgumentNullException(nameof(table));
         var source = rows?.ToList()
             ?? throw new ArgumentNullException(nameof(rows));
@@ -36,7 +36,7 @@ public sealed class YbRawTable {
     /// The table's flat rows (the master list), keyed by column name and
     /// sorted by primary key; iterate forward only.
     /// </summary>
-    public IReadOnlyList<YbdsRow> Rows { get; }
+    public IReadOnlyList<YbRawRow> Rows { get; }
 
     /// <summary>The table's primary key fields, in schema order.</summary>
     public IReadOnlyList<YbindField> PrimaryKeyFields => Table.PrimaryKeyFields;
@@ -54,10 +54,10 @@ public sealed class YbRawTable {
     /// key form — a column tuple, or a Name tuple once columns have Names — is
     /// to be decided.
     /// </remarks>
-    public IReadOnlyDictionary<string, YbdsRow> BuildForeignKeyIndex(
+    public IReadOnlyDictionary<string, YbRawRow> BuildForeignKeyIndex(
         IReadOnlyList<YbindField> columns) {
         columns ??= Array.Empty<YbindField>();
-        var index = new Dictionary<string, YbdsRow>(StringComparer.Ordinal);
+        var index = new Dictionary<string, YbRawRow>(StringComparer.Ordinal);
         foreach (var row in Rows) {
             index[KeyOf(columns.Select(c => row[c.Column!]).ToArray())] = row;
         }
@@ -71,10 +71,10 @@ public sealed class YbRawTable {
     /// <see cref="RowValueComparer.CompareRows"/>) so the order matches the
     /// data tree's primary-key sort.
     /// </summary>
-    private IReadOnlyList<YbdsRow> SortByPrimary(IReadOnlyList<YbdsRow> rows) {
+    private IReadOnlyList<YbRawRow> SortByPrimary(IReadOnlyList<YbRawRow> rows) {
         var sorted = rows.ToList();
         var pkColumns = PrimaryKeyFields.Select(f => f.Column!).ToList();
-        sorted.Sort((a, b) => RowValueComparer.CompareRows(a, b, pkColumns));
+        sorted.Sort((a, b) => RowValueComparer.CompareRows(a.Values, b.Values, pkColumns));
         return sorted;
     }
 

@@ -20,8 +20,9 @@ Introduce an intermediate `YbRawTable` representation and restructure the *exist
 
 This is a structural refactor of the existing pipeline into `YbRaw` → `YbDs` stages; the final ybds/DB output is unchanged.
 
-### `YbRawTable`
-- A raw dump of one yamlbaoth table (rows carried in a form convenient for reference lookups).
+### `YbRawTable` / `YbRawRow`
+- A raw dump of one yamlbaoth table: a per-table schema + flat rows, in a form convenient for reference lookups.
+- A row is a flat `YbRawRow` keyed by **column name** (not field name), distinct from the data-tree's field-name-keyed `YbdsRow` (which carries nested children). `YbRawRow` is flat — child rows live at the table level, not per row.
 - For a single-tier ybds with no column aliases, `YbRawTable` is equivalent to the `YbDsTable`.
 
 ### Ordered "shopping list"
@@ -54,3 +55,7 @@ This is a prerequisite for TASK-004 (inter-ybds references), which adds the `Thi
 - [x] #2 automated test coverage of new functionality
 - [x] #3 automated tests pass
 <!-- DOD:END -->
+
+> Done (2027-01-01): the raw-table row is now a distinct flat `YbRawRow`
+> (column-name-keyed), no longer a repurposed data-tree `YbdsRow` (PR #18);
+> `RowValueComparer.CompareRows` is generalized to compare value-dictionaries.

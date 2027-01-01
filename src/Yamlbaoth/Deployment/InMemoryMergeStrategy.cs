@@ -1,6 +1,6 @@
-using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
+using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Deployment;
 
@@ -16,25 +16,25 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<YbdsRow> ybdsRows,
+        IReadOnlyList<YbRawRow> rawRows,
         bool isDryRun
     ) {
         var dbRows = db.ReadTable(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column!).ToList());
-        var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromYbdsRow(row, table),
+        var rawMap = rawRows.ToDictionary(
+            row => PkKey.FromYbRawRow(row, table),
             row => row);
         var dbMap = dbRows.ToDictionary(
             row => PkKey.FromDatabaseRow(row, table),
             row => row);
 
-        var toInsert = new List<YbdsRow>();
+        var toInsert = new List<YbRawRow>();
         var toUpdate = new List<(
-            YbdsRow Ybds,
+            YbRawRow Ybds,
             IReadOnlyDictionary<string, object?> Db)>();
-        foreach (var entry in ybdsMap) {
+        foreach (var entry in rawMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {
                     toInsert.Add(entry.Value);
@@ -49,7 +49,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
 
         var toDelete = new List<PkKey>();
         foreach (var entry in dbMap) {
-            if (!ybdsMap.ContainsKey(entry.Key) && table.DoDelete) {
+            if (!rawMap.ContainsKey(entry.Key) && table.DoDelete) {
                 toDelete.Add(entry.Key);
             }
         }
