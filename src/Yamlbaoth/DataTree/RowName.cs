@@ -21,10 +21,19 @@ public sealed record RowName(
     public bool IsComposite => FieldNames.Count > 1;
 
     /// <summary>
+    /// The row-name as a data-tree value: the single field's value (a scalar)
+    /// for a simple row-name, or a mapping of the field names to their values
+    /// (in field order) for a composite row-name.
+    /// </summary>
+    public object? ToValue() => IsSimple
+        ? Values[FieldNames[0]]
+        : Values.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+
+    /// <summary>
     /// Computes the row-name of <paramref name="row"/> from the
     /// is-row-name fields of <paramref name="table"/>.
     /// </summary>
-    public static RowName Compute(YbindTable table, YbdsRow row) {
+    public static RowName Compute(YbindTable table, YbRowBase row) {
         var rowNameFields = table.Fields.Where(f => f.IsRowName).ToList();
         var fieldNames = rowNameFields.Select(f => f.Name!).ToList();
         var values = rowNameFields.ToDictionary(
@@ -32,4 +41,12 @@ public sealed record RowName(
             f => row[f.Name!]);
         return new RowName(fieldNames, values);
     }
+
+    /// <summary>
+    /// A string key for a row-name's values, in order, for use as a
+    /// hashtable key. A NUL byte separates the values so a value containing
+    /// an ordinary separator cannot collide with another tuple.
+    /// </summary>
+    public static string Key(IReadOnlyList<object?> values)
+        => string.Join("\0", values.Select(v => v?.ToString() ?? "~"));
 }
