@@ -24,7 +24,7 @@ public sealed record RowName(
     /// Computes the row-name of <paramref name="row"/> from the
     /// is-row-name fields of <paramref name="table"/>.
     /// </summary>
-    public static RowName Compute(YbindTable table, TableRow row) {
+    public static RowName Compute(YbindTable table, YbdsRow row) {
         var rowNameFields = table.Fields.Where(f => f.IsRowName).ToList();
         var fieldNames = rowNameFields.Select(f => f.Name!).ToList();
         var values = rowNameFields.ToDictionary(

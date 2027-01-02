@@ -25,13 +25,13 @@ public class RowNameTests {
             Field("id", isPrimary: true),
             Field("name", isRowName: true),
             Field("label"));
-        var row = new TableRow(
+        var row = new YbdsRow(
             new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["name"] = "alpha",
                 ["label"] = "L",
             },
-            new Dictionary<string, IReadOnlyList<TableRow>>());
+            new Dictionary<string, IReadOnlyList<YbdsRow>>());
 
         var rowName = RowName.Compute(table, row);
 
@@ -49,14 +49,14 @@ public class RowNameTests {
             Field("region", isRowName: true),
             Field("name", isRowName: true),
             Field("label"));
-        var row = new TableRow(
+        var row = new YbdsRow(
             new Dictionary<string, object?> {
                 ["id"] = 1L,
                 ["region"] = "us",
                 ["name"] = "alpha",
                 ["label"] = "L",
             },
-            new Dictionary<string, IReadOnlyList<TableRow>>());
+            new Dictionary<string, IReadOnlyList<YbdsRow>>());
 
         var rowName = RowName.Compute(table, row);
 
