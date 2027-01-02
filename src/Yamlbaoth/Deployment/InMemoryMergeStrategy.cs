@@ -1,6 +1,6 @@
-using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
+using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Deployment;
 
@@ -16,23 +16,25 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<YbdsRow> ybdsRows,
+        IReadOnlyList<YbRawRow> rawRows,
         bool isDryRun
     ) {
         var dbRows = db.ReadTable(
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column!).ToList());
-        var ybdsMap = ybdsRows.ToDictionary(
-            row => PkKey.FromYbdsRow(row, table),
+        var rawMap = rawRows.ToDictionary(
+            row => PkKey.FromYbRawRow(row, table),
             row => row);
         var dbMap = dbRows.ToDictionary(
             row => PkKey.FromDatabaseRow(row, table),
             row => row);
 
-        var toInsert = new List<YbdsRow>();
-        var toUpdate = new List<(YbdsRow Ybds, IReadOnlyDictionary<string, object?> Db)>();
-        foreach (var entry in ybdsMap) {
+        var toInsert = new List<YbRawRow>();
+        var toUpdate = new List<(
+            YbRawRow Ybds,
+            IReadOnlyDictionary<string, object?> Db)>();
+        foreach (var entry in rawMap) {
             if (!dbMap.TryGetValue(entry.Key, out var dbRow)) {
                 if (table.DoInsert) {
                     toInsert.Add(entry.Value);
@@ -47,7 +49,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
 
         var toDelete = new List<PkKey>();
         foreach (var entry in dbMap) {
-            if (!ybdsMap.ContainsKey(entry.Key) && table.DoDelete) {
+            if (!rawMap.ContainsKey(entry.Key) && table.DoDelete) {
                 toDelete.Add(entry.Key);
             }
         }
@@ -58,7 +60,7 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
                     table.Table!,
                     fields.Select(f => f.Column!).ToList(),
                     toInsert
-                        .Select(row => fields.Select(f => row[f.Name!]).ToList())
+                        .Select(row => fields.Select(f => row[f.Column!]).ToList())
                         .ToList());
             }
             if (toUpdate.Count > 0) {
@@ -71,10 +73,10 @@ public sealed class InMemoryMergeStrategy : IDeploymentStrategy {
                         .Select(entry => {
                             var values = new List<object?>();
                             foreach (var pk in table.PrimaryKeyFields) {
-                                values.Add(entry.Ybds[pk.Name!]);
+                                values.Add(entry.Ybds[pk.Column!]);
                             }
                             foreach (var f in nonPrimary) {
-                                values.Add(entry.Ybds[f.Name!]);
+                                values.Add(entry.Ybds[f.Column!]);
                             }
                             return values;
                         })

@@ -1,6 +1,6 @@
-using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
+using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Deployment;
 
@@ -17,13 +17,13 @@ public sealed class MergeStrategy : IDeploymentStrategy {
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<YbdsRow> ybdsRows,
+        IReadOnlyList<YbRawRow> rawRows,
         bool isDryRun
     ) {
         var columns = fields.Select(f => f.Column!).ToList();
         var primaryKeys = table.PrimaryKeyFields.Select(f => f.Column!).ToList();
-        var stagingRows = ybdsRows
-            .Select(row => fields.Select(f => row[f.Name!]).ToList())
+        var stagingRows = rawRows
+            .Select(row => fields.Select(f => row[f.Column!]).ToList())
             .ToList();
 
         var (inserts, updates, deletes) = db.MergeTable(

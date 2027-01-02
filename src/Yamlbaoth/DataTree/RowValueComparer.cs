@@ -83,14 +83,15 @@ public static class RowValueComparer {
     }
 
     /// <summary>
-    /// Orders two rows by their primary-key fields (in order), using
-    /// <see cref="Compare"/> per field. Reused wherever rows must be ordered by
-    /// primary key.
+    /// Orders two rows by their primary-key keys (in order), using
+    /// <see cref="Compare"/> per key. Reused wherever rows must be ordered by
+    /// primary key. Missing keys compare as null.
     /// </summary>
-    public static int CompareRows(
-        YbdsRow left,
-        YbdsRow right,
-        IReadOnlyList<string> primaryKeys) {
+    public static int CompareRows<T>(
+        T left,
+        T right,
+        IReadOnlyList<string> primaryKeys)
+        where T : YbRowBase {
         foreach (var pk in primaryKeys) {
             var cmp = Compare(left[pk], right[pk]);
             if (cmp != 0) {

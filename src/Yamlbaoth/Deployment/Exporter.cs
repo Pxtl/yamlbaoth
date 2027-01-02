@@ -36,45 +36,42 @@ public static class Exporter {
         ExportContext ctx,
         string dataRoot,
         YbindTable table) {
-        var parentRows = ctx.ReadRows(table);
+        var parentRaw = ctx.GetRawTable(table);
+        var parentRows = parentRaw.Rows;
         var childExports = new List<(
             YbindChild Child,
-            IReadOnlyList<IReadOnlyList<YbdsRow>> RowsPerParent)>();
+            IReadOnlyList<IReadOnlyList<YbdsRow>> DsRowsPerParent)>();
         foreach (var child in table.Children) {
             childExports.Add((child, ExportChildRows(ctx, table, child, parentRows)));
         }
-        var rows = new List<YbdsRow>();
+        var dsRows = new List<YbdsRow>();
         for (var i = 0; i < parentRows.Count; i++) {
-            var childRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
-            foreach (var (child, rowsPerParent) in childExports) {
-                childRows[child.Key] = rowsPerParent[i];
+            var dsChildRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
+            foreach (var (child, dsRowsPerParent) in childExports) {
+                dsChildRows[child.Key] = dsRowsPerParent[i];
             }
-            rows.Add(new YbdsRow(
-                new Dictionary<string, object?>(parentRows[i]),
-                childRows));
+            dsRows.Add(new YbdsRow(
+                ToYbdsRowValues(table.Fields, parentRows[i]),
+                dsChildRows));
         }
         Directory.CreateDirectory(dataRoot);
         DataTreeWriter.WriteDatasetFile(
             Path.Combine(dataRoot, table.Name! + DataTreeReader.FileExtension),
             table,
-            rows);
+            dsRows);
     }
 
     private static IReadOnlyList<IReadOnlyList<YbdsRow>> ExportChildRows(
         ExportContext ctx,
         YbindTable table,
         YbindChild child,
-        IReadOnlyList<Dictionary<string, object?>> parentRows) {
-        var groups = ctx.ChildGroups(child);
-        var groupOrder = groups.Keys.ToList();
-        var parentFieldByColumn = table.Fields
-            .Where(f => !f.DoIgnore)
-            .ToDictionary(f => f.Column);
+        IReadOnlyList<YbRawRow> parentRows) {
+        var childRawGroups = ctx.GetChildRawGroups(child);
+        var childRawGroupOrder = childRawGroups.Keys.ToList();
 
         var parentKeys = parentRows
             .Select(row => new PkKey(
-                child.From.Select(
-                    c => row[parentFieldByColumn[c].Name!])))
+                child.From.Select(c => row[c])))
             .ToList();
         var parentCounts = new Dictionary<PkKey, int>();
         foreach (var key in parentKeys) {
@@ -84,7 +81,7 @@ public static class Exporter {
             }
             parentCounts[key] = count + 1;
         }
-        foreach (var key in groupOrder) {
+        foreach (var key in childRawGroupOrder) {
             int count;
             if (!parentCounts.TryGetValue(key, out count)) {
                 count = 0;
@@ -105,19 +102,19 @@ public static class Exporter {
             }
         }
 
-        var nestedGroups = new Dictionary<PkKey, IReadOnlyList<YbdsRow>>();
-        foreach (var key in groupOrder) {
-            nestedGroups[key] = groups[key]
+        var nestedDsRows = new Dictionary<PkKey, IReadOnlyList<YbdsRow>>();
+        foreach (var key in childRawGroupOrder) {
+            nestedDsRows[key] = childRawGroups[key]
                 .Select(row => BuildNestedRow(ctx, child, row))
                 .ToList();
         }
         var result = new List<IReadOnlyList<YbdsRow>>();
         foreach (var key in parentKeys) {
-            IReadOnlyList<YbdsRow> group;
-            if (!nestedGroups.TryGetValue(key, out group)) {
-                group = new List<YbdsRow>();
+            IReadOnlyList<YbdsRow> dsRows;
+            if (!nestedDsRows.TryGetValue(key, out dsRows)) {
+                dsRows = new List<YbdsRow>();
             }
-            result.Add(group);
+            result.Add(dsRows);
         }
         return result;
     }
@@ -129,12 +126,12 @@ public static class Exporter {
     private static YbdsRow BuildNestedRow(
         ExportContext ctx,
         YbindTable table,
-        Dictionary<string, object?> row) {
-        var childRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
+        YbRawRow row) {
+        var dsChildRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
         foreach (var child in table.Children) {
-            childRows[child.Key] = ChildRowsForParent(ctx, table, child, row);
+            dsChildRows[child.Key] = ChildRowsForParent(ctx, table, child, row);
         }
-        return new YbdsRow(row, childRows);
+        return new YbdsRow(ToYbdsRowValues(table.Fields, row), dsChildRows);
     }
 
     /// <summary>
@@ -146,23 +143,20 @@ public static class Exporter {
         ExportContext ctx,
         YbindTable parentTable,
         YbindChild child,
-        Dictionary<string, object?> parentRow) {
-        var groups = ctx.ChildGroups(child);
-        var parentFieldByColumn = parentTable.Fields
-            .Where(f => !f.DoIgnore)
-            .ToDictionary(f => f.Column);
+        YbRawRow parentRow) {
+        var childRawGroups = ctx.GetChildRawGroups(child);
         var parentKey = new PkKey(child.From.Select(
-            c => parentRow[parentFieldByColumn[c].Name!]));
-        List<Dictionary<string, object?>> group;
-        if (!groups.TryGetValue(parentKey, out group)) {
-            group = new List<Dictionary<string, object?>>();
+            c => parentRow[c]));
+        List<YbRawRow> childRawRows;
+        if (!childRawGroups.TryGetValue(parentKey, out childRawRows)) {
+            childRawRows = new List<YbRawRow>();
         }
-        return group
+        return childRawRows
             .Select(row => BuildNestedRow(ctx, child, row))
             .ToList();
     }
 
-    private static List<Dictionary<string, object?>> ReadRowsFromDb(
+    private static YbRawTable ReadRowsFromDb(
         IDatabase db,
         YbindTable table) {
         if (!db.TableExists(table.Table!)) {
@@ -197,12 +191,37 @@ public static class Exporter {
             table.Table!,
             fields.Select(f => f.Column!).ToList(),
             table.PrimaryKeyFields.Select(f => f.Column!).ToList());
-        var result = dbRows
-            .Select(dbRow => fields.ToDictionary(
-                f => f.Name!, f => dbRow[f.Column!]))
+        var rawRows = dbRows
+            .Select(dbRow => new YbRawRow(
+                fields.ToDictionary(
+                    f => f.Column!, f => dbRow[f.Column!])))
             .ToList();
-        foreach (var row in result) {
-            ConstraintValidator.ValidateRow(table.Table!, fields, row);
+        foreach (var rawRow in rawRows) {
+            ConstraintValidator.ValidateRow(
+                table.Table!, fields, ToYbdsRowValues(fields, rawRow));
+        }
+        return new YbRawTable(table, rawRows);
+    }
+
+    /// <summary>
+    /// Converts a raw (column-name-keyed) row to the field-name-keyed
+    /// <see cref="YbdsRow"/> values, mapping each declared column to its field
+    /// name. Columns with no declared field (auto-columns) keep their column
+    /// name as the field name.
+    /// </summary>
+    private static Dictionary<string, object?> ToYbdsRowValues(
+        IEnumerable<YbindField> fields,
+        YbRawRow rawRow) {
+        var fieldByColumn = fields
+            .Where(f => !f.DoIgnore)
+            .ToDictionary(f => f.Column!);
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var kvp in rawRow.Values) {
+            if (fieldByColumn.TryGetValue(kvp.Key, out var field)) {
+                result[field.Name!] = kvp.Value;
+            } else {
+                result[kvp.Key] = kvp.Value;
+            }
         }
         return result;
     }
@@ -213,46 +232,42 @@ public static class Exporter {
     /// </summary>
     private sealed class ExportContext {
         private readonly IDatabase _db;
-        private readonly Dictionary<string, List<Dictionary<string, object?>>> _rowCache
+        private readonly Dictionary<string, YbRawTable> _rawTableCache
             = new();
         private readonly Dictionary<string,
-            Dictionary<PkKey, List<Dictionary<string, object?>>>> _groupCache
+            Dictionary<PkKey, List<YbRawRow>>> _childRawGroups
             = new();
 
         public ExportContext(IDatabase db) {
             _db = db;
         }
 
-        public List<Dictionary<string, object?>> ReadRows(YbindTable table) {
-            if (_rowCache.TryGetValue(table.Table!, out var rows)) {
-                return rows;
+        public YbRawTable GetRawTable(YbindTable table) {
+            if (_rawTableCache.TryGetValue(table.Table!, out var rawTable)) {
+                return rawTable;
             }
-            rows = ReadRowsFromDb(_db, table);
-            _rowCache[table.Table!] = rows;
-            return rows;
+            rawTable = ReadRowsFromDb(_db, table);
+            _rawTableCache[table.Table!] = rawTable;
+            return rawTable;
         }
 
-        public Dictionary<PkKey, List<Dictionary<string, object?>>> ChildGroups(
+        public Dictionary<PkKey, List<YbRawRow>> GetChildRawGroups(
             YbindChild child) {
-            if (_groupCache.TryGetValue(child.Table!, out var groups)) {
+            if (_childRawGroups.TryGetValue(child.Table!, out var groups)) {
                 return groups;
             }
-            var childRows = ReadRows(child);
-            var childFieldByColumn = child.Fields
-                .Where(f => !f.DoIgnore)
-                .ToDictionary(f => f.Column);
-            groups = new Dictionary<PkKey, List<Dictionary<string, object?>>>();
-            foreach (var row in childRows) {
+            var childRaw = GetRawTable(child);
+            groups = new Dictionary<PkKey, List<YbRawRow>>();
+            foreach (var row in childRaw.Rows) {
                 var key = new PkKey(child.To.Select(
-                    c => row[childFieldByColumn[c].Name!]));
+                    c => row[c]));
                 if (groups.TryGetValue(key, out var group)) {
                     group.Add(row);
                 } else {
-                    groups[key] =
-                        new List<Dictionary<string, object?>> { row };
+                    groups[key] = new List<YbRawRow> { row };
                 }
             }
-            _groupCache[child.Table!] = groups;
+            _childRawGroups[child.Table!] = groups;
             return groups;
         }
     }

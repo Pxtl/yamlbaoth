@@ -1,6 +1,6 @@
-using Yamlbaoth.DataTree;
 using Yamlbaoth.Database;
 using Yamlbaoth.YbindModel;
+using Yamlbaoth.YbRaw;
 
 namespace Yamlbaoth.Deployment;
 
@@ -17,13 +17,13 @@ public interface IDeploymentStrategy {
     string Name { get; }
 
     /// <summary>
-    /// Reconciles <paramref name="ybdsRows"/> against the target table. When
+    /// Reconciles <paramref name="rawRows"/> against the target table. When
     /// <paramref name="isDryRun"/> is true, no changes are applied.
     /// </summary>
     TableDeployReport Deploy(
         IDatabase db,
         YbindTable table,
         IReadOnlyList<YbindField> fields,
-        IReadOnlyList<YbdsRow> ybdsRows,
+        IReadOnlyList<YbRawRow> rawRows,
         bool isDryRun);
 }
