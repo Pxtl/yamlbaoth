@@ -48,8 +48,13 @@ public static class DataTreeWriter {
         var map = new YamlMappingNode();
         var declaredNames = new HashSet<string>(
             table.Fields.Where(f => !f.DoIgnore).Select(f => f.Name!));
+        // A declared field absent from the row's values is a foreign-key
+        // reference column (omitted by foreign-key resolution) and is not
+        // rendered.
         foreach (var field in table.Fields
-            .Where(f => !f.DoIgnore && !impliedFieldNames.Contains(f.Name!))) {
+            .Where(f => !f.DoIgnore
+                && !impliedFieldNames.Contains(f.Name!)
+                && row.Values.ContainsKey(f.Name!))) {
             // Field names are plain scalars; values are quoted in ValueNode.
             map.Children.Add(
                 new YamlScalarNode(field.Name!),
@@ -94,11 +99,13 @@ public static class DataTreeWriter {
     }
 
     /// <summary>
-    /// Renders a data-tree value as a YAML scalar. Strings are single-quoted so
-    /// a value like "on" round-trips as the string "on" rather than the boolean
-    /// true; the other value types are plain scalars.
+    /// Renders a data-tree value as a YAML node. Scalars are rendered as YAML
+    /// scalars (strings single-quoted so a value like "on" round-trips as the
+    /// string "on" rather than the boolean true); a composite row-name (a
+    /// mapping of the is-row-name field names to their values) is rendered as
+    /// a nested mapping.
     /// </summary>
-    private static YamlScalarNode ValueNode(
+    private static YamlNode ValueNode(
         object? value,
         string name,
         string column,
@@ -120,12 +127,33 @@ public static class DataTreeWriter {
                     $"blob column '{column}' of table '{table.Name}' cannot be "
                     + "written to the data tree yet"
                 );
+            case Dictionary<string, object?> mapping:
+                return MappingNode(mapping, name, column, table);
             default:
                 throw new YamlbaothException(
                     $"unsupported value type '{value.GetType().Name}' for field "
                     + $"'{name}' of table '{table.Name}'"
                 );
         }
+    }
+
+    /// <summary>
+    /// Renders a composite row-name (a mapping of the is-row-name field names
+    /// to their values) as a nested YAML mapping.
+    /// </summary>
+    private static YamlMappingNode MappingNode(
+        Dictionary<string, object?> mapping,
+        string name,
+        string column,
+        YbindTable table
+    ) {
+        var map = new YamlMappingNode();
+        foreach (var kvp in mapping) {
+            map.Children.Add(
+                new YamlScalarNode(kvp.Key),
+                ValueNode(kvp.Value, kvp.Key, column, table));
+        }
+        return map;
     }
 
     private static string DoubleString(double value) {

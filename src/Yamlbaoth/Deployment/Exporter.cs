@@ -19,7 +19,7 @@ public static class Exporter {
         Ybind ybind) {
         using var db = DatabaseFactory.Create(
             ybind.Database!);
-        var ctx = new ExportContext(db);
+        var ctx = new ExportContext(db, ybind);
         foreach (var layer in YbRawPipeline.SortLayers(ybind.Layers)) {
             var layerPath = layer.IsDirectory
                 ? Path.Combine(
@@ -44,6 +44,7 @@ public static class Exporter {
         foreach (var child in table.Children) {
             childExports.Add((child, ExportChildRows(ctx, table, child, parentRows)));
         }
+        var fkResolutions = ctx.BuildFkResolutions(table);
         var dsRows = new List<YbdsRow>();
         for (var i = 0; i < parentRows.Count; i++) {
             var dsChildRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
@@ -51,7 +52,7 @@ public static class Exporter {
                 dsChildRows[child.Key] = dsRowsPerParent[i];
             }
             dsRows.Add(new YbdsRow(
-                ToYbdsRowValues(table.Fields, parentRows[i]),
+                ToYbdsRowValues(table.Fields, parentRows[i], fkResolutions),
                 dsChildRows));
         }
         Directory.CreateDirectory(dataRoot);
@@ -127,11 +128,13 @@ public static class Exporter {
         ExportContext ctx,
         YbindTable table,
         YbRawRow row) {
+        var fkResolutions = ctx.BuildFkResolutions(table);
         var dsChildRows = new Dictionary<string, IReadOnlyList<YbdsRow>>();
         foreach (var child in table.Children) {
             dsChildRows[child.Key] = ChildRowsForParent(ctx, table, child, row);
         }
-        return new YbdsRow(ToYbdsRowValues(table.Fields, row), dsChildRows);
+        return new YbdsRow(
+            ToYbdsRowValues(table.Fields, row, fkResolutions), dsChildRows);
     }
 
     /// <summary>
@@ -163,7 +166,13 @@ public static class Exporter {
             throw new YamlbaothException(
                 $"table '{table.Table}' was not found in the database");
         }
-        var fields = table.Fields.Where(f => !f.DoIgnore).ToList();
+        var fields = table.Fields
+            .Where(f => !f.DoIgnore)
+            // An object-form foreign-key field carries no column of its own
+            // (its reference columns are separate declared fields), so it is
+            // not read from the database.
+            .Where(f => f.ForeignKey?.Relation is null || f.Column is not null)
+            .ToList();
         var dbColumns = new HashSet<string>(
             db.GetColumns(table.Table!),
             StringComparer.Ordinal);
@@ -211,9 +220,12 @@ public static class Exporter {
     /// </summary>
     private static Dictionary<string, object?> ToYbdsRowValues(
         IEnumerable<YbindField> fields,
-        YbRawRow rawRow) {
+        YbRawRow rawRow,
+        IReadOnlyDictionary<string, FkResolution>? fkResolutions = null) {
         var fieldByColumn = fields
             .Where(f => !f.DoIgnore)
+            .Where(f => f.ForeignKey?.Relation is null
+                || f.Column is not null)
             .ToDictionary(f => f.Column!);
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var kvp in rawRow.Values) {
@@ -223,8 +235,48 @@ public static class Exporter {
                 result[kvp.Key] = kvp.Value;
             }
         }
+        if (fkResolutions is not null) {
+            ResolveFkFields(result, rawRow, fkResolutions);
+        }
         return result;
     }
+
+    /// <summary>
+    /// Resolves the foreign-key fields of a row: each is replaced by the
+    /// target row's row-name (a scalar for a simple row-name, a mapping for a
+    /// composite one), and the field's reference columns (its <c>This</c>
+    /// columns) are removed from the data-tree values.
+    /// </summary>
+    private static void ResolveFkFields(
+        Dictionary<string, object?> values,
+        YbRawRow rawRow,
+        IReadOnlyDictionary<string, FkResolution> fkResolutions) {
+        foreach (var resolution in fkResolutions) {
+            var thisKey = RowName.Key(
+                resolution.Value.ThisColumns
+                    .Select(c => rawRow[c]).ToList());
+            if (!resolution.Value.Lookup.TryGetValue(thisKey,
+                out var rowName)) {
+                throw new YamlbaothException(
+                    $"foreign-key field '{resolution.Key}' references a row "
+                    + "that was not found in the target table");
+            }
+            foreach (var fieldName in resolution.Value.ThisFields) {
+                values.Remove(fieldName);
+            }
+            values[resolution.Key] = rowName.ToValue();
+        }
+    }
+
+    /// <summary>
+    /// The export-time resolution of one foreign-key field: the field's
+    /// reference (This) columns and their data-tree field names, plus the
+    /// lookup from a This-tuple to the target row's row-name.
+    /// </summary>
+    private sealed record FkResolution(
+        IReadOnlyList<string> ThisColumns,
+        IReadOnlyList<string> ThisFields,
+        IReadOnlyDictionary<string, RowName> Lookup);
 
     /// <summary>
     /// Caches shared across one export so each database table is read once
@@ -232,14 +284,64 @@ public static class Exporter {
     /// </summary>
     private sealed class ExportContext {
         private readonly IDatabase _db;
+        private readonly Ybind _ybind;
         private readonly Dictionary<string, YbRawTable> _rawTableCache
             = new();
         private readonly Dictionary<string,
             Dictionary<PkKey, List<YbRawRow>>> _childRawGroups
             = new();
+        private readonly Dictionary<string,
+            Dictionary<string, FkResolution>> _fkResolutionCache
+            = new();
 
-        public ExportContext(IDatabase db) {
+        public ExportContext(IDatabase db, Ybind ybind) {
             _db = db;
+            _ybind = ybind;
+        }
+
+        public YbindTable ResolveTable(string alias) {
+            return _ybind.Layers
+                .SelectMany(layer => layer.Tables)
+                .Single(table => table.Name == alias);
+        }
+
+        public Dictionary<string, FkResolution> BuildFkResolutions(
+            YbindTable table) {
+            if (_fkResolutionCache.TryGetValue(table.Table!, out var cached)) {
+                return cached;
+            }
+            var resolutions = new Dictionary<string, FkResolution>();
+            var fieldByColumn = table.Fields
+                .Where(f => !f.DoIgnore)
+                .Where(f => f.ForeignKey?.Relation is null
+                    || f.Column is not null)
+                .ToDictionary(f => f.Column!);
+            foreach (var field in table.Fields
+                .Where(f => f.ForeignKey is not null)) {
+                var target = ResolveTable(field.ForeignKey!.TableName!);
+                var relation = field.ForeignKey.Relation;
+                var thisColumns = relation is not null
+                    ? relation.From.ToList()
+                    : new List<string> { field.Column! };
+                var thisFields = thisColumns
+                    .Select(column => fieldByColumn[column].Name!)
+                    .ToList();
+                var targetColumns = relation is not null
+                    ? relation.To.ToList()
+                    : new List<string> {
+                        target.PrimaryKeyFields.Single().Column!,
+                    };
+                var lookup = new Dictionary<string, RowName>();
+                foreach (var targetRow in GetRawTable(target).Rows) {
+                    var key = RowName.Key(targetColumns
+                        .Select(column => targetRow[column]).ToList());
+                    lookup[key] = RowName.Compute(target, targetRow);
+                }
+                resolutions[field.Name!] = new FkResolution(
+                    thisColumns, thisFields, lookup);
+            }
+            _fkResolutionCache[table.Table!] = resolutions;
+            return resolutions;
         }
 
         public YbRawTable GetRawTable(YbindTable table) {

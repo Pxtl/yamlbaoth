@@ -108,7 +108,7 @@ public static class DataTreeReader {
             if (childByKey.TryGetValue(key, out var child)) {
                 childNodes.Add((key, entry.Value));
             } else if (knownFieldNames.Contains(key)) {
-                values[key] = ParseScalar(entry.Value, key, table);
+                values[key] = ParseValue(entry.Value, key, table);
             } else if (!table.DoAutoColumns) {
                 throw Fail(keyNode, $"unknown field '{key}' in {context}");
             } else if (ignoredFieldNames.Contains(key)) {
@@ -117,7 +117,7 @@ public static class DataTreeReader {
                     $"ignored field '{key}' is present in {context}"
                 );
             } else {
-                values[key] = ParseScalar(entry.Value, key, table);
+                values[key] = ParseValue(entry.Value, key, table);
             }
         }
         var pkNames = table.PrimaryKeyFields
@@ -198,6 +198,45 @@ public static class DataTreeReader {
             .Select(f => f.Name!)
             .ToList();
         return new HashSet<string>(names);
+    }
+
+    /// <summary>
+    /// Parses a data-tree value: a scalar, or a mapping (a composite row-name
+    /// for a foreign-key field, whose keys are the target row-name fields).
+    /// </summary>
+    private static object? ParseValue(
+        YamlNode node,
+        string fieldName,
+        YbindTable table
+    ) {
+        if (node is YamlMappingNode mapping) {
+            return ParseMapping(mapping, fieldName, table);
+        }
+        return ParseScalar(node, fieldName, table);
+    }
+
+    /// <summary>
+    /// Parses a composite row-name mapping (a mapping of the is-row-name
+    /// field names to their values) into a <see cref="Dictionary{TKey,
+    /// TValue}"/>.
+    /// </summary>
+    private static Dictionary<string, object?> ParseMapping(
+        YamlMappingNode mapping,
+        string fieldName,
+        YbindTable table
+    ) {
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var entry in mapping.Children) {
+            if (!(entry.Key is YamlScalarNode keyScalar)) {
+                throw Fail(
+                    entry.Key,
+                    $"expected a field name in row-name mapping '{fieldName}'"
+                );
+            }
+            result[keyScalar.Value!] = ParseValue(
+                entry.Value, keyScalar.Value!, table);
+        }
+        return result;
     }
 
     /// <summary>
